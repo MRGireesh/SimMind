@@ -16,8 +16,9 @@ def show():
         if error:
             status = error
         else:
-            status = 'The companion app is running. Model: {}. Spent today: about ${:.2f} of your ${:.2f} limit.'.format(
-                reply.get('model', '?'), float(reply.get('spent_today', 0)), float(reply.get('daily_limit', 0)))
+            status = str(reply.get('status_line') or '') or (
+                'The companion app is running. Model: {}. Spent today: about ${:.2f} of your ${:.2f} limit.'.format(
+                    reply.get('model', '?'), float(reply.get('spent_today', 0)), float(reply.get('daily_limit', 0))))
         _window(status)
     if game.LINK.read_link()[0] is None:
         _window(link.NO_LINK)

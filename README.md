@@ -3,6 +3,12 @@
 A Sims 4 script mod that brings Claude into the game. It is its own mod: it doesn't need Overtime or any other mod,
 and it works alongside them.
 
+- **Let Claude be their mind:** a Sim whose mind is switched on chooses what to do next by themselves. Whenever
+  they are free (nothing the player clicked, the last choice finished), the mod lists what the game really offers
+  them right now: interactions on nearby objects that pass the game's own tests, safe socials with nearby Sims,
+  reactions alone, or carrying on. Claude picks one id from that list from their needs, mood, traits, goal,
+  recent choices and what others just did to them; the mod pushes it like a click would. Pickers, cheats, selling,
+  deleting and adult interactions are never listed, and romance is never listed for under 18s or family.
 - **Talk with Claude:** click any Sim, type a line, and Claude answers as that Sim (traits, mood, age, career,
   household and relationship are sent along), shown as their speech and acted out with a social the game allows.
   Romance is never offered for children, teens or family. Memory per Sim survives saves.
@@ -14,9 +20,17 @@ and it works alongside them.
 
 ## How it reaches Claude
 
-The game's Python 3.7 can't safely carry an API key or rely on its own TLS, so the mod only talks plain HTTP to
-`127.0.0.1`. A small companion app (`companion/simmind_companion.py`, Python 3.10+, the official `anthropic`
-library) runs on the player's PC, holds the credentials and calls the Claude API. It writes
+The game's Python 3.7 can't safely carry credentials or rely on its own TLS, so the mod only talks plain HTTP to
+`127.0.0.1`. A small companion app (`companion/simmind_companion.py`, Python 3.10+) runs on the player's PC and
+reaches Claude one of two ways (`"backend"` in its `settings.json`, `"auto"` by default):
+
+- **Claude Code** (`claude_code`): for a Claude Pro or Max plan. Each answer runs `claude -p` with no tools at all,
+  no session saved, the answer format given as `--json-schema` and `--output-format stream-json`, in an empty
+  work folder so no project files load. Usage counts toward the plan's limits; nothing is billed per call.
+  Thinking Sims use `--model haiku` (`claude_code_mind_model`).
+- **Claude API** (`api`): with the official `anthropic` library and an API account, paid per use.
+
+`auto` uses the API when a key is set and Claude Code otherwise. It writes
 `companion_link.json` (port and a fresh random token) into the mod's folder each time it starts; every request
 from the game must carry that token. Calls run on a background thread and answers are handed back on the game's
 own tick, so the game never waits on the network.
@@ -25,11 +39,11 @@ Talking is live: the companion streams Claude's answer and sends the game one JS
 as it is chosen, then each finished sentence, then `done`), so the Sim starts acting and speaking while the rest
 is still being written. The answer's schema lists `action` before `say` for that reason.
 
-Credentials: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`,
+API credentials: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`,
 or `"api_key"` in the companion's own `settings.json` (never in the repository). The companion keeps a daily
 spending limit and logs the rough cost of every call.
 
-Default model is `claude-opus-5-6` with low effort and structured output, with the API's server-side fallback
+With the API the default model is `claude-opus-5-6` with low effort and structured output, with the API's server-side fallback
 turned on for refusals. `claude-haiku-5-5` is the cheap setting (no server-side fallback there).
 
 ## Build and test
@@ -40,6 +54,7 @@ python3 -m unittest discover -s tests    # pure parts, the link, and the compani
 python3 tools/check_api.py <api-index.json> <decompiled game folder>
 ```
 
-The companion tests run against a fake Claude API on localhost, so they need no key and cost nothing.
+The companion tests run against a fake Claude API on localhost and a stand-in `claude` script
+(`tests/fake_claude_code.py`), so they need no key, no sign-in and cost nothing.
 
 Logs: `Mods/SimMind/logs/` (events, problems, report, like Overtime) and the companion's `logs/companion.txt`.

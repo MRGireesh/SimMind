@@ -12,11 +12,15 @@ Run:  py simmind_companion.py   (or double-click start_companion.bat)
 """
 import datetime
 import contextlib
+import hashlib
 import hmac
 import importlib.util
 import json
+import os
 import re
 import secrets
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -29,9 +33,17 @@ SETTINGS_FILE = HERE / 'settings.json'
 USAGE_FILE = HERE / 'usage.json'
 LOG_FOLDER = HERE / 'logs'
 LINK_FILE = 'companion_link.json'
-VERSION = '0.2.0'
+WORK_FOLDER = HERE / 'claude_code_work'   # an empty folder, so Claude Code loads no project files
+VERSION = '0.3.0'
 
 DEFAULT_SETTINGS = {
+    # "auto": your Claude plan through Claude Code if it is installed and no API key is set, else the API.
+    # "claude_code": always your Claude plan (Pro or Max) through Claude Code. "api": always the Claude API.
+    'backend': 'auto',
+    'claude_code_path': '',     # leave empty to find "claude" by itself
+    'claude_code_model': '',    # empty: Claude Code's own default. Or "opus", "sonnet", "haiku"
+    'claude_code_mind_model': 'haiku',  # for Sims who think for themselves: light, fast, easy on plan limits
+    'mind_model': 'claude-haiku-5-5',   # the same with the Claude API
     'model': 'claude-opus-5-6',
     'daily_limit_usd': 1.00,
     'effort': 'low',
@@ -80,6 +92,21 @@ NEW_SIM_SYSTEM = """You create new Sims for The Sims 4 from the player's descrip
 and last name, an age, a gender, up to three traits from the list given (exact names), and a personality: two \
 or three sentences on who they are, how they talk, what they want and one small secret, written so another \
 writer could play them. Keep it suitable for a teen-rated game."""
+
+MIND_SYSTEM = """You are the inner mind of a Sim in The Sims 4. Nobody is talking to you: you decide, on your \
+own, what this Sim does next, the way a real person with their traits, mood, needs, goal and relationships would. \
+Each message lists what the Sim could do right now, each with an id. Choose exactly one id from that list.
+
+How a person chooses: a need below about 25 percent comes first (eat when hungry, sleep when tired, the toilet \
+when the bladder is low, a shower when dirty). Otherwise follow mood, traits, the time of day and your goal: work \
+on skills, hobbies and plans, look after the people you care about, keep up friendships, react to what others just \
+did to you. Keep a sense of continuity with what you chose lately; don't flip between things for no reason, and \
+don't repeat the same choice many times in a row. Choose "wait" when what you are doing now is still right. \
+Stay suitable for a teen-rated game.
+
+"thought" is one short first-person thought, the way the Sim would think it. "say" is a line spoken aloud, only \
+when you chose a social, otherwise empty. "goal" is what you are working towards now, in one short sentence: keep \
+the same goal until it is done or something changes."""
 
 _lock = threading.Lock()
 _conversations = {}         # sim id -> list of messages, only ever appended to
@@ -184,8 +211,8 @@ class Refused(Exception):
     pass
 
 
-def _request(system, messages, schema):
-    model = _settings['model']
+def _request(system, messages, schema, model=None):
+    model = model or _settings['model']
     limit = float(_settings.get('daily_limit_usd') or 0)
     if limit and spent_today() >= limit:
         raise Refused('Today\'s Claude spending limit of ${:.2f} is reached. Raise "daily_limit_usd" in the '
@@ -253,10 +280,10 @@ def _to_keep(content):
             if i >= marks[-1] or b.type not in ('thinking', 'redacted_thinking', 'tool_use')]
 
 
-def ask_claude(system, messages, schema, label, on_text=None):
+def ask_claude(system, messages, schema, label, on_text=None, model=None):
     """One request. Returns (parsed JSON, content blocks to keep, cost).
     With on_text, the answer streams and on_text(new text) is called as it arrives."""
-    request = _request(system, messages, schema)
+    request = _request(system, messages, schema, model)
     for attempt in (1, 2):
         started, sent = time.time(), [0]
         with _plain_errors(request['model']):
@@ -282,6 +309,145 @@ def ask_claude(system, messages, schema, label, on_text=None):
                 continue
             raise Refused('Claude\'s answer could not be read. Try again.')
     raise Refused('Claude\'s answer could not be read. Try again.')
+
+
+# ---- Claude through Claude Code, with the player's own Claude plan ---------------------------
+
+def claude_code_path():
+    given = (_settings.get('claude_code_path') or '').strip()
+    if given:
+        return given if Path(given).exists() else None
+    # claude.exe first: a .cmd launcher would pass the answer format through cmd.exe, which can garble it
+    found = shutil.which('claude.exe') or shutil.which('claude')
+    if found and not found.lower().endswith(('.cmd', '.bat')):
+        return found
+    home = Path.home()
+    guesses = [home / '.local' / 'bin' / 'claude.exe', home / '.local' / 'bin' / 'claude']
+    if found:   # npm puts the real program next to its launcher
+        guesses.append(Path(found).parent / 'node_modules' / '@anthropic-ai' / 'claude-code' / 'bin' / 'claude.exe')
+    # the copy that comes with the Claude Code extension for VS Code
+    for extension in sorted((home / '.vscode' / 'extensions').glob('anthropic.claude-code-*'), reverse=True):
+        guesses += sorted(extension.glob('**/claude.exe'))
+    for guess in guesses:
+        if guess.is_file():
+            return str(guess)
+    return found
+
+
+def backend():
+    chosen = (_settings.get('backend') or 'auto').strip().lower()
+    if chosen in ('claude_code', 'api'):
+        return chosen
+    has_key = bool((_settings.get('api_key') or '').strip() or os.environ.get('ANTHROPIC_API_KEY'))
+    return 'api' if has_key or claude_code_path() is None else 'claude_code'
+
+
+def _transcript(messages):
+    """Claude Code gets one prompt per answer, so earlier turns go in as text."""
+    if len(messages) == 1:
+        return messages[0]['content']
+    lines = ['Earlier in this conversation (you are the same Sim, carry on from it):']
+    for message in messages[:-1]:
+        if message['role'] == 'user':
+            lines.append('[Their turn]\n' + str(message['content']))
+        else:
+            lines.append('[Your answer]\n' + str(message['content']))
+    lines.append('\nNow:\n' + str(messages[-1]['content']))
+    return '\n\n'.join(lines)
+
+
+def _plan_problem(text):
+    low = (text or '').lower()
+    if 'log in' in low or 'login' in low or 'auth' in low or 'sign in' in low:
+        return ('Claude Code is not signed in. Open Command Prompt, type  claude  and press Enter, sign in with '
+                'your Claude account, then try again.')
+    if 'limit' in low or 'rate' in low:
+        return 'Your Claude plan\'s usage limit is reached for now. It resets after a while; try again later.'
+    return 'Claude Code could not answer: ' + (text or 'no reason given')[:200]
+
+
+def ask_claude_code(system, messages, schema, label, on_text=None, model=None):
+    """One answer from Claude Code in print mode, with no tools at all, in an empty folder.
+    Returns (parsed JSON, the answer as text to keep, 0)."""
+    program = claude_code_path()
+    if program is None:
+        raise Refused('Claude Code was not found on this PC. Install it from https://claude.com/product/claude-code '
+                      'and sign in with your Claude account, or put its full path in "claude_code_path".')
+    WORK_FOLDER.mkdir(parents=True, exist_ok=True)
+    prompt_file = WORK_FOLDER / 'system_{}.txt'.format(hashlib.sha1(system.encode('utf-8')).hexdigest()[:12])
+    if not prompt_file.exists():
+        prompt_file.write_text(system, encoding='utf-8')
+    command = [program, '-p', '--system-prompt-file', str(prompt_file), '--tools', '',
+               '--json-schema', json.dumps(schema, separators=(',', ':')),
+               '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+               '--no-session-persistence', '--strict-mcp-config', '--disable-slash-commands',
+               '--permission-mode', 'dontAsk', '--permission-prompts', 'none',
+               '--effort', _settings.get('effort') or 'low']
+    model = (model or _settings.get('claude_code_model') or '').strip()
+    if model:
+        command += ['--model', model]
+    started = time.time()
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    try:
+        process = subprocess.Popen(command, cwd=str(WORK_FOLDER), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, creationflags=flags)
+    except OSError as error:
+        raise Refused('Claude Code could not be started: {}'.format(error))
+    timer = threading.Timer(180, process.kill)
+    timer.start()
+    result, errors = None, []
+    try:
+        try:
+            process.stdin.write(_transcript(messages).encode('utf-8'))
+            process.stdin.close()
+        except OSError:
+            pass
+        for raw in process.stdout:
+            try:
+                item = json.loads(raw.decode('utf-8', 'replace'))
+            except ValueError:
+                continue
+            kind = item.get('type')
+            if kind == 'stream_event' and on_text is not None:
+                event = item.get('event') or {}
+                delta = event.get('delta') or {}
+                if event.get('type') == 'content_block_delta':
+                    if delta.get('type') == 'text_delta':
+                        on_text(delta.get('text') or '')
+                    elif delta.get('type') == 'input_json_delta':
+                        on_text(delta.get('partial_json') or '')
+            elif kind == 'result':
+                result = item
+            elif kind == 'system' and item.get('subtype') == 'api_retry':
+                errors.append(str(item.get('error') or ''))
+        process.wait()
+    finally:
+        timer.cancel()
+    stderr = process.stderr.read().decode('utf-8', 'replace').strip()
+    log('{} answered by Claude Code in {:.1f}s{}'.format(label, time.time() - started, '' if result else
+                                                        ' with no result (exit {})'.format(process.returncode)))
+    if result is None:
+        raise Refused(_plan_problem(stderr or ' '.join(errors) or 'it stopped early'))
+    if result.get('is_error'):
+        raise Refused(_plan_problem(str(result.get('result') or ' '.join(errors))))
+    answer = result.get('structured_output')
+    if not isinstance(answer, dict):
+        text = str(result.get('result') or '').strip().strip('`')
+        if text.startswith('json'):
+            text = text[4:]
+        try:
+            answer = json.loads(text)
+        except ValueError:
+            raise Refused('Claude\'s answer could not be read. Try again.')
+    return answer, json.dumps(answer, ensure_ascii=False), 0.0
+
+
+def ask(system, messages, schema, label, on_text=None, light=False):
+    """light: a quick everyday choice, made with the lighter model from the settings."""
+    if backend() == 'claude_code':
+        return ask_claude_code(system, messages, schema, label, on_text,
+                               _settings.get('claude_code_mind_model') if light else None)
+    return ask_claude(system, messages, schema, label, on_text, _settings.get('mind_model') if light else None)
 
 
 class SayStream(object):
@@ -408,7 +574,7 @@ def chat(body, emit=None):
     messages = history + [{'role': 'user', 'content': '\n\n'.join(parts)}]
     reader = SayStream(actions) if emit else None
     on_text = (lambda piece: [emit(event) for event in reader.feed(piece)]) if emit else None
-    answer, content, spent = ask_claude(CHAT_SYSTEM, messages, schema, 'chat with ' + sim.get('name', '?'),
+    answer, content, spent = ask(CHAT_SYSTEM, messages, schema, 'chat with ' + sim.get('name', '?'),
                                         on_text=on_text)
     with _lock:
         _conversations[key] = messages + [{'role': 'assistant', 'content': content}]
@@ -433,7 +599,7 @@ def furnish(body):
     money = 'It is free.' if body.get('free') else 'The household has §{} to spend.'.format(body.get('funds', 0))
     prompt = 'The player asks for: "{}"\n{}\nFurniture kinds you can use: {}'.format(
         body.get('text', ''), money, ', '.join(kinds))
-    answer, _, spent = ask_claude(FURNISH_SYSTEM, [{'role': 'user', 'content': prompt}], schema, 'furnish')
+    answer, _, spent = ask(FURNISH_SYSTEM, [{'role': 'user', 'content': prompt}], schema, 'furnish')
     answer['cost'] = 'about ${:.4f}'.format(spent)
     return answer
 
@@ -448,12 +614,45 @@ def new_sim(body):
                              'traits': {'type': 'array', 'items': {'type': 'string', 'enum': traits or ['None']}},
                              'persona': {'type': 'string'}}}
     prompt = 'The player wants: "{}"\nTraits you can choose from: {}'.format(body.get('text', ''), ', '.join(traits))
-    answer, _, spent = ask_claude(NEW_SIM_SYSTEM, [{'role': 'user', 'content': prompt}], schema, 'new Sim')
+    answer, _, spent = ask(NEW_SIM_SYSTEM, [{'role': 'user', 'content': prompt}], schema, 'new Sim')
     answer['cost'] = 'about ${:.4f}'.format(spent)
     return answer
 
 
-ROUTES = {'/chat': chat, '/furnish': furnish, '/newsim': new_sim}
+def mind(body):
+    choices = [c for c in body.get('choices') or [] if isinstance(c, dict) and isinstance(c.get('id'), str)]
+    if not choices:
+        raise Refused('The game offered nothing to choose from.')
+    ids = [c['id'] for c in choices]
+    schema = {'type': 'object', 'additionalProperties': False, 'required': ['thought', 'choice', 'say', 'goal'],
+              'properties': {'thought': {'type': 'string'}, 'choice': {'type': 'string', 'enum': ids},
+                             'say': {'type': 'string'}, 'goal': {'type': 'string'}}}
+    sim = body.get('sim') or {}
+    parts = ['You are {}.'.format(sim.get('name', 'a Sim')),
+             'About you: ' + json.dumps({k: v for k, v in sim.items() if k not in ('id',)}, ensure_ascii=False)]
+    if body.get('persona'):
+        parts.append('Who you are, as the player described you: ' + str(body['persona']))
+    if body.get('needs'):
+        parts.append('Your needs (100 is full, 0 is empty): ' + ', '.join(
+            '{} {}%'.format(k, v) for k, v in sorted(body['needs'].items())))
+    parts.append('What you are doing now: ' + (', '.join(body.get('doing') or []) or 'nothing much'))
+    if body.get('goal'):
+        parts.append('Your goal: ' + str(body['goal']))
+    if body.get('recent'):
+        parts.append('What you chose lately, oldest first:\n- ' + '\n- '.join(body['recent']))
+    if body.get('heard'):
+        parts.append('What others just did to you:\n- ' + '\n- '.join(body['heard']))
+    if body.get('people'):
+        parts.append('People near you: ' + json.dumps(body['people'], ensure_ascii=False))
+    parts.append('What you can do now (id: what):\n' + '\n'.join('{}: {}'.format(c['id'], c.get('what', ''))
+                                                              for c in choices))
+    answer, _, spent = ask(MIND_SYSTEM, [{'role': 'user', 'content': '\n\n'.join(parts)}], schema,
+                           'mind of ' + str(sim.get('name', '?')), light=True)
+    answer['cost'] = 'about ${:.4f}'.format(spent)
+    return answer
+
+
+ROUTES = {'/chat': chat, '/furnish': furnish, '/newsim': new_sim, '/mind': mind}
 
 
 # ---- the little web server the game talks to -------------------------------------------------
@@ -484,6 +683,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == '/health':
             self._reply(200, {'ok': True, 'version': VERSION, 'model': _settings['model'],
+                              'backend': backend(), 'status_line': status_line(),
                               'spent_today': round(spent_today(), 4),
                               'daily_limit': float(_settings.get('daily_limit_usd') or 0)})
         else:
@@ -539,12 +739,23 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(200, {'error': 'The companion app hit an error. See logs\\companion.txt next to it.'})
 
 
+def status_line():
+    if backend() == 'claude_code':
+        model = (_settings.get('claude_code_model') or '').strip() or 'its default model'
+        return ('The companion app is running and uses your Claude plan through Claude Code ({}). '
+                'Talks count toward your plan\'s usage limits; nothing extra is charged.'.format(model))
+    return ('The companion app is running and uses the Claude API. Model: {}. Spent today: about ${:.2f} of '
+            'your ${:.2f} limit.'.format(_settings['model'], spent_today(),
+                                       float(_settings.get('daily_limit_usd') or 0)))
+
+
 def main():
     global _settings
     _settings = load_settings()
-    if importlib.util.find_spec('anthropic') is None:
-        print('\nThe Claude library is missing. Install it once with:\n    py -m pip install anthropic\n'
-              'then start this again.')
+    if backend() == 'api' and importlib.util.find_spec('anthropic') is None:
+        print('\nNo way to reach Claude was found on this PC.\n'
+              'With a Claude Pro or Max plan: install Claude Code, sign in to it once, then start this again.\n'
+              'With a Claude API account instead: run  py -m pip install anthropic  then start this again.')
         input('Press Enter to close.')
         return 1
     token = secrets.token_urlsafe(24)
@@ -559,9 +770,9 @@ def main():
     for folder in folders:
         (folder / LINK_FILE).write_text(json.dumps({'port': port, 'token': token, 'version': VERSION}),
                                         encoding='utf-8')
-    log('Sim Mind companion {} is running on this PC (port {}), model {}, daily limit ${:.2f}, spent today '
-        '${:.2f}.'.format(VERSION, port, _settings['model'], float(_settings.get('daily_limit_usd') or 0),
-                          spent_today()))
+    log('Sim Mind companion {} is running on this PC (port {}). {}'.format(VERSION, port, status_line()))
+    if backend() == 'claude_code':
+        log('Using Claude Code at ' + str(claude_code_path()))
     if folders:
         log('Told the game where to find it: ' + ', '.join(str(f) for f in folders))
     else:

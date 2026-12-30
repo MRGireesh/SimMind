@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'src'))
 sys.path.insert(0, os.path.join(HERE, '..', 'companion'))
 
-from sim_mind import link  # noqa: E402
+from sim_mind import link, mind_plan  # noqa: E402
 
 HAS_SDK = importlib.util.find_spec('anthropic') is not None and sys.version_info >= (3, 9)
 REQUESTS = []
@@ -148,7 +148,7 @@ class Companion(unittest.TestCase):
         cls.claude = serve(FakeClaude)
         companion._client = anthropic.Anthropic(api_key='test-key', max_retries=0,
                                                 base_url='http://127.0.0.1:{}'.format(cls.claude.server_address[1]))
-        companion._settings = dict(companion.DEFAULT_SETTINGS)
+        companion._settings = dict(companion.DEFAULT_SETTINGS, backend='api')
         companion.Handler.token = 'tok'
         cls.server = serve(companion.Handler)
         with open(os.path.join(cls.temp.name, link.LINK_FILE), 'w') as f:
@@ -296,3 +296,133 @@ class Companion(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+    def test_mind_chooses_from_what_the_game_offers(self):
+        ANSWERS.append(({'thought': 'I am starving.', 'choice': 'o1', 'say': '', 'goal': 'Get a snack'}, 'end_turn'))
+        choices = [{'id': 'o0', 'what': 'Bed: sleep'}, {'id': 'o1', 'what': 'Fridge: grab snack'},
+                   {'id': 'wait', 'what': 'Carry on'}]
+        payload = mind_plan.mind_request({'name': 'Bea Bell', 'traits': ['Foodie']}, {'hunger': 12, 'energy': 80},
+                                         ['watch tv'], [], choices, '', ['chose watch tv'], '', [])
+        reply, error = self.link.call('/mind', payload)
+        self.assertIsNone(error)
+        self.assertEqual(mind_plan.clean_mind(reply, {'o0', 'o1', 'wait'})[:2], ('o1', 'I am starving.'))
+        sent = REQUESTS[-1]['body']
+        self.assertEqual(sent['model'], 'claude-haiku-5-5')       # the light model for everyday choices
+        enum = sent['output_config']['format']['schema']['properties']['choice']['enum']
+        self.assertEqual(enum, ['o0', 'o1', 'wait'])
+        prompt = sent['messages'][0]['content']
+        self.assertIn('hunger 12%', prompt)
+        self.assertIn('o1: Fridge: grab snack', prompt)
+
+@unittest.skipUnless(sys.version_info >= (3, 9) and os.name == 'posix', 'needs Python 3.9+ on Linux or Mac')
+class ClaudeCodeBackend(unittest.TestCase):
+    """The companion with a Claude Pro or Max plan: it runs the claude command, here a stand-in script."""
+
+    @classmethod
+    def setUpClass(cls):
+        import simmind_companion as companion
+        cls.companion = companion
+        cls.temp = tempfile.TemporaryDirectory()
+        folder = companion.Path(cls.temp.name)
+        companion.USAGE_FILE = folder / 'usage.json'
+        companion.LOG_FOLDER = folder / 'logs'
+        cls.calls = folder / 'calls.jsonl'
+        os.environ['FAKE_CLAUDE_LOG'] = str(cls.calls)
+        fake = folder / 'claude'
+        fake.write_text('#!/bin/sh\nexec "{}" "{}" "$@"\n'.format(sys.executable,
+                                                                 os.path.join(HERE, 'fake_claude_code.py')))
+        fake.chmod(0o755)
+        cls.fake, cls.work = fake, folder / 'work'
+        companion.Handler.token = 'tok'
+        cls.server = serve(companion.Handler)
+        with open(os.path.join(cls.temp.name, link.LINK_FILE), 'w') as f:
+            json.dump({'port': cls.server.server_address[1], 'token': 'tok'}, f)
+        cls.link = link.Link(cls.temp.name)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.temp.cleanup()
+        for name in ('FAKE_CLAUDE', 'FAKE_CLAUDE_ANSWER', 'FAKE_CLAUDE_LOG'):
+            os.environ.pop(name, None)
+
+    def setUp(self):
+        self.companion._conversations.clear()
+        self.companion._settings = dict(self.companion.DEFAULT_SETTINGS, backend='claude_code',
+                                        claude_code_path=str(self.fake))
+        self.companion.WORK_FOLDER = self.work
+        os.environ['FAKE_CLAUDE'] = 'ok'
+        os.environ.pop('FAKE_CLAUDE_ANSWER', None)
+        if self.calls.exists():
+            self.calls.unlink()
+
+    def runs(self):
+        return [json.loads(line) for line in self.calls.read_text(encoding='utf-8').splitlines()]
+
+    def stream(self, text, sim_id='42'):
+        payload = Companion.chat_payload(None, text)
+        payload['sim']['id'] = sim_id
+        events = []
+        self.link.stream('/chat/stream', payload, lambda event, error: events.append((event, error)))
+        end = time.time() + 30
+        while time.time() < end and not (events and (events[-1][1] or events[-1][0].get('type') in
+                                                       ('done', 'error'))):
+            self.link.pump()
+            time.sleep(0.01)
+        return events
+
+    def test_live_answer_through_claude_code(self):
+        events = self.stream('Hello!')
+        self.assertEqual([e['type'] for e, _ in events], ['action', 'line', 'line', 'done'])
+        self.assertEqual([e['text'] for e, _ in events if e['type'] == 'line'], ['Hi there.', 'How are you?'])
+        run = self.runs()[0]
+        argv = run['argv']
+        self.assertEqual(argv[0], '-p')
+        self.assertEqual(argv[argv.index('--tools') + 1], '')            # no tools at all
+        self.assertIn('--no-session-persistence', argv)
+        self.assertIn('--json-schema', argv)
+        self.assertIn('Hello!', run['prompt'])
+        self.assertEqual(run['cwd'], str(self.companion.WORK_FOLDER))
+        self.assertEqual(self.companion.spent_today(), 0)                # the plan is not charged per answer
+
+    def test_conversation_carries_on(self):
+        self.stream('Hello!')
+        self.stream('What did I just say?')
+        second = self.runs()[1]['prompt']
+        self.assertIn('Earlier in this conversation', second)
+        self.assertIn('Hello!', second)
+        self.assertIn('Hi there. How are you?', second)
+        self.assertIn('What did I just say?', second)
+
+    def test_structured_output_as_a_tool(self):
+        os.environ['FAKE_CLAUDE'] = 'tool'
+        events = self.stream('Hi')
+        self.assertEqual(events[0][0], {'type': 'action', 'action': 'hug'})
+        self.assertEqual(events[-1][0]['say'], 'Hi there. How are you?')
+
+    def test_plan_problems_become_plain_messages(self):
+        os.environ['FAKE_CLAUDE'] = 'error'
+        self.assertIn('usage limit', self.stream('Hi')[-1][0]['error'])
+        os.environ['FAKE_CLAUDE'] = 'crash'
+        self.assertIn('not signed in', self.stream('Hi')[-1][0]['error'])
+
+    def test_mind_through_claude_code(self):
+        os.environ['FAKE_CLAUDE_ANSWER'] = json.dumps({'thought': 'Bed.', 'choice': 'o0', 'say': '', 'goal': 'Rest'})
+        payload = mind_plan.mind_request({'name': 'Bea'}, {'energy': 5}, [], [], [{'id': 'o0', 'what': 'Bed: sleep'}],
+                                         '', [], '', [])
+        reply, error = self.link.call('/mind', payload)
+        self.assertIsNone(error)
+        self.assertEqual(reply['choice'], 'o0')
+        argv = self.runs()[0]['argv']
+        self.assertEqual(argv[argv.index('--model') + 1], 'haiku')
+
+    def test_furnish_and_status(self):
+        os.environ['FAKE_CLAUDE_ANSWER'] = json.dumps({'say': 'Cozy.', 'items': [
+            {'kind': 'sofa', 'x': 1, 'z': 1, 'rotation': 0}]})
+        reply, error = self.link.call('/furnish', {'text': 'nook', 'kinds': ['sofa'], 'funds': 100, 'free': False})
+        self.assertIsNone(error)
+        self.assertEqual(reply['items'][0]['kind'], 'sofa')
+        health, _ = self.link.call('/health', None)
+        self.assertEqual(health['backend'], 'claude_code')
+        self.assertIn('Claude plan', health['status_line'])

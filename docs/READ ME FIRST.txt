@@ -1,20 +1,39 @@
-SIM MIND 0.2.0 - Claude inside The Sims 4
+SIM MIND 0.3.0 - Claude inside The Sims 4
 ==========================================
 
-Click any Sim and choose "Sim Mind: Talk with Claude". A text box opens. Type what your Sim says, and Claude
-answers as that Sim, in character, using their traits, mood, age, job, home and how they feel about yours.
+Works with your Claude Pro or Max plan, through Claude Code. No API account and no extra payment are needed.
 
-The talk is live. The moment you press OK, your Sim says the line and turns to chat. The other Sim starts their
-reaction (a hug, a joke, an argument, a flirt and so on, whatever the game allows) as soon as Claude picks it,
-and their words show one sentence at a time while Claude is still writing. The text box then opens again so you
-can answer back. Each Sim remembers your recent talks across saves.
+
+LET CLAUDE BE A SIM'S MIND
+--------------------------
+Click a Sim and choose "Sim Mind: Let Claude be their mind". From then on that Sim decides for themselves what
+to do next, like a person would, with nobody talking to them first. Each time they are free, the mod lists what
+they could really do right now (the objects around them, the Sims nearby, being alone), and Claude picks the
+best one from their needs, mood, traits, age, job, the time of day, the people around and their own goal.
+They eat when hungry, sleep when tired, chat with a friend, practise a skill, comfort someone who is sad, and so
+on. When they talk to another Sim, their line shows as a speech card, and a small card shows what they think.
+Each Sim keeps a goal and remembers what they did, across saves.
+
+You stay in charge. Anything you click for the Sim comes first, and Claude only chooses again once the Sim is done
+with what it chose last. The game's own rules still apply to every choice. Romance is never chosen for children,
+teens or family, and adult-only, selling, deleting and cheat interactions are never offered.
+
+Switch it off from the same menu: "Sim Mind: Stop Claude being their mind". Turn it on for several Sims and
+they react to each other: what one does to another is passed on to the other's mind.
+
+
+TALK WITH A SIM
+---------------
+Click any Sim and choose "Sim Mind: Talk with Claude". Type what your Sim says, and Claude answers as that Sim,
+live: your Sim says the line at once, the other Sim starts their reaction as soon as Claude picks it, and their
+words show one sentence at a time. The text box opens again so you can answer back.
 
 Other menu entries:
   Give this Sim a personality   write a few lines about who they are ("a jealous ex who still loves her")
   Furnish around here           ask for a room in words ("a cozy reading corner"); Claude picks furniture
                                 from your own catalog and the mod places it near your Sim
   Make a new Sim                describe a Sim ("a grumpy retired chef") and they appear next to yours
-  Status and help               shows the link to Claude, today's spending, and two switches
+  Status and help               shows how the mod reaches Claude, and two switches
 
 Sim Mind is its own mod. It does not need Overtime and does not change it. You can use both.
 
@@ -22,11 +41,11 @@ Sim Mind is its own mod. It does not need Overtime and does not change it. You c
 WHAT IT CAN'T DO
 ----------------
 The Sims 4 does not let mods build walls, floors, roofs, rooms, stairs, pools or terrain, or load a blueprint.
-Those are made by the game's build tools, which mods can't reach. So "build a lot" here means furnishing: Claude
-chooses and places furniture and objects on an existing lot. Build the room first, then ask it to furnish.
+So "build a lot" here means furnishing: Claude chooses and places furniture on an existing lot. Build the room
+first, then ask it to furnish.
 
-It also can't reach this Claude chat or the Claude app. It talks to Claude through the Claude API, with your own
-API account (see COST below).
+It can't reach the Claude app or a chat in it. A small helper program on your PC (the companion) passes the
+game's messages to Claude Code and brings the answers back.
 
 
 WHAT YOU NEED
@@ -34,8 +53,11 @@ WHAT YOU NEED
 1. The Sims 4 with script mods turned on (Game Options > Other > Enable Custom Content and Mods, and
    Script Mods Allowed). Restart the game after turning them on.
 2. Python 3.10 or newer on your PC, from https://www.python.org/downloads/  (tick "Add python.exe to PATH").
-3. A Claude API account at https://platform.claude.com with credit on it. This is separate from a Claude
-   Pro or Max plan and is paid per use. The smallest credit purchase is $5.
+3. Claude Code, signed in with your Claude Pro or Max plan. To install it, open PowerShell and run:
+       irm https://claude.ai/install.ps1 | iex
+   (other ways: https://code.claude.com/docs/en/setup). Then open a new Command Prompt, type  claude  and press
+   Enter, and sign in with your Claude account in the browser window it opens. Type /exit to close it.
+   You only do this once. The Claude Code extension for VS Code also works, if you already have it.
 
 
 INSTALL
@@ -43,42 +65,47 @@ INSTALL
 1. Copy the "Mods\SimMind" folder from this zip into Documents\Electronic Arts\The Sims 4\Mods\
    (keep it no more than one folder deep).
 2. Copy the "SimMind Companion" folder anywhere you like, for example your Desktop.
-3. Install the Claude library once. Open Command Prompt and run:
-       py -m pip install anthropic
-4. Sign in to your Claude API account once. Either:
-       ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-   or start the companion once (step 5), close it, open the settings.json it made next to it, and paste your
-   API key between the quotes of "api_key". Never share that file or put it in a mod folder.
-5. Before you start the game, double-click "start_companion.bat". Leave its black window open while you play.
-   It tells the game where to find it by writing companion_link.json into your Mods\SimMind folder.
-   If it says it can't find the mod, put the full path of your Mods\SimMind folder in "mods_folder" in
-   settings.json, for example  "mods_folder": "D:\\Games\\Sims 4 Mods\\SimMind"
+3. Before you start the game, double-click "start_companion.bat". Leave its black window open while you play.
+   It says "uses your Claude plan through Claude Code" when it is ready. It tells the game where to find it by
+   writing companion_link.json into your Mods\SimMind folder.
+   If it says it can't find the mod, put the full path of your Mods\SimMind folder in "mods_folder" in the
+   settings.json next to it, for example  "mods_folder": "D:\\Games\\Sims 4 Mods\\SimMind"
+   If it can't find Claude Code, put the full path of claude.exe in "claude_code_path" there, for example
+   "claude_code_path": "C:\\Users\\you\\.local\\bin\\claude.exe"
 
 
-COST
-----
-Each answer is one Claude API call, charged to your API account. Prices on 2026-12-30, per million tokens of
-text (check https://platform.claude.com/docs/en/about-claude/pricing for today's):
-  claude-opus-5-6   (the default, best acting)   $4 in, $20 out   about 2 cents an answer,  about 45 cents for 20
-  claude-haiku-5-5  (much cheaper, simpler)      $0.10 in, $0.50 out   well under 1 cent an answer, about 1 cent for 20
-Furnishing and making a Sim cost about the same as one answer.
+YOUR PLAN'S USAGE LIMITS
+------------------------
+Nothing is charged per answer. Every answer, choice, furnish and new Sim counts toward your Claude plan's usage
+limits, the same as using Claude Code yourself. When a limit is reached, a card in the game says so, and Sim Mind
+waits until your plan's limit resets. A long session with several thinking Sims uses the most.
 
-The companion stops at a daily limit, $1.00 at first. Change "daily_limit_usd" in settings.json. Change "model"
-there to "claude-haiku-5-5" for the cheap option. Every call and its rough cost is written to
-SimMind Companion\logs\companion.txt, and today's total shows in "Status and help".
+To make it last longer:
+  - Sims who think for themselves use the light, fast Haiku model ("claude_code_mind_model" in the companion's
+    settings.json). Talks use Claude Code's default model; set "claude_code_model" to "sonnet" or "haiku" to
+    use less, or "opus" for the best acting.
+  - Each thinking Sim chooses at most every 90 seconds of real time. Raise "mind_every_seconds" in
+    Mods\SimMind\sim_mind_settings.json to make them choose less often.
+  - Switch the mind on for one or two Sims rather than a whole household.
 
-Claude Opus 5.6 needs your API organization to keep data for 30 days. If your organization uses zero data
-retention, set "model" to "claude-opus-5-5" instead.
+With a Claude API account instead of a plan: set "backend" to "api" in the companion's settings.json, run
+py -m pip install anthropic once, and sign in with  ant auth login  or put your key in "api_key". Then each
+answer is paid per use and the companion stops at "daily_limit_usd" ($1.00 a day at first).
 
 
-SWITCHES (in "Status and help", saved in Mods\SimMind\sim_mind_settings.json)
+SWITCHES (in Mods\SimMind\sim_mind_settings.json; "Status and help" has the first two)
 --------
-  Free furniture   off: furniture costs your household its normal price. on: it's free.
-  Keep talking     on: the text box opens again after each answer, so you can carry on. Cancel to stop.
+  free_furniture       off: furniture costs your household its normal price. on: it's free.
+  keep_talking         on: the text box opens again after each answer. Cancel to stop.
+  mind_every_seconds   shortest real time between two choices of one thinking Sim (90 at first, 20 at least)
+  mind_show_thoughts   on: a small card shows what a thinking Sim thinks when they choose
 
 
 CHEAT CONSOLE (Ctrl+Shift+C)
 -------------
+  simmind.mind on            let Claude be the mind of the Sim you control now
+  simmind.mind off           stop it for that Sim
+  simmind.mind alloff        stop it for every Sim
   simmind.say <words>        say something to the last Sim you talked with
   simmind.talk               open the text box again for that Sim
   simmind.furnish <words>    furnish around your active Sim
@@ -86,17 +113,20 @@ CHEAT CONSOLE (Ctrl+Shift+C)
   simmind.newsim <words>     make a new Sim from a description
   simmind.find <word>        search the furniture list the mod found
   simmind.forget             clear the last Sim's personality and memory
-  simmind.status             link and spending
+  simmind.status             how the mod reaches Claude
   simmind.report             write the health report now
 
 
 IF SOMETHING GOES WRONG
 -----------------------
-Open Mods\SimMind\logs\. events.txt lists what the mod did, problems.txt lists errors, and report.txt is a short
-health report (also written every time you save). The companion's own log is SimMind Companion\logs\companion.txt.
+Open Mods\SimMind\logs\. events.txt lists what the mod did (every choice a thinking Sim makes, with how long
+Claude took), problems.txt lists errors, and report.txt is a short health report (also written every time you
+save). The companion's own log is SimMind Companion\logs\companion.txt.
 Send those files, never settings.json, if you ask for help.
 
   "The companion app is not running"      start start_companion.bat before or during play
+  "Claude Code is not signed in"          open Command Prompt, type  claude  and sign in again
+  "usage limit is reached"                your plan's limit; Sim Mind carries on once it resets
   "did not accept the game"               close the companion and start it again
   "Getting the catalog ready"             the first furnish reads your packs once, which takes a minute or two
 

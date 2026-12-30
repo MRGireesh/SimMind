@@ -10,7 +10,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src'))
 
-from sim_mind import acting, catalog_index, logbook, memory, protocol, settings  # noqa: E402
+from sim_mind import acting, catalog_index, logbook, memory, mind_plan, protocol, settings  # noqa: E402
 
 
 class Acting(unittest.TestCase):
@@ -79,6 +79,49 @@ class Protocol(unittest.TestCase):
         self.assertEqual(len(protocol.chat_request({}, {}, 'hi', '', ['x'] * 30, ())['memory']), 12)
 
 
+class Mind(unittest.TestCase):
+
+    def test_blocked_interactions_and_labels(self):
+        self.assertFalse(mind_plan.usable('bed_WooHoo'))
+        self.assertFalse(mind_plan.usable('computer_Sell_Item'))
+        self.assertFalse(mind_plan.usable('debug_ResetSim'))
+        self.assertTrue(mind_plan.usable('fridge_GrabSnack'))
+        self.assertEqual(mind_plan.label('object_fridge_Basic', 'fridge_GrabSnack'), 'Fridge basic: grab snack')
+        self.assertEqual(mind_plan.label('', 'sit'), 'Object: sit')
+
+    def test_no_romance_for_young_or_family(self):
+        self.assertIn('kiss', mind_plan.social_actions('ADULT', 'ADULT', False))
+        self.assertNotIn('kiss', mind_plan.social_actions('ADULT', 'TEEN', False))
+        self.assertNotIn('flirt', mind_plan.social_actions('ADULT', 'ADULT', True))
+        self.assertNotIn('cry', mind_plan.social_actions('ADULT', 'ADULT', False))
+
+    def test_needs_and_choice_checks(self):
+        self.assertEqual(mind_plan.need_percent(-100), 0)
+        self.assertEqual(mind_plan.need_percent(0), 50)
+        self.assertEqual(mind_plan.need_percent(100), 100)
+        self.assertIsNone(mind_plan.need_percent('x'))
+        ok = mind_plan.clean_mind({'choice': 'o3', 'thought': ' So   hungry ', 'say': '', 'goal': 'Eat'}, {'o3'})
+        self.assertEqual(ok, ('o3', 'So hungry', '', 'Eat', None))
+        self.assertIn('did not offer', mind_plan.clean_mind({'choice': 'o9'}, {'o3'})[4])
+        self.assertEqual(mind_plan.clean_mind({'error': 'down'}, {'o3'})[4], 'down')
+        request = mind_plan.mind_request({'name': 'A'}, {'fun': 40, 'x': None}, [], [],
+                                         [{'id': 'o{}'.format(i), 'what': 'w'} for i in range(500)], '', [], '', [])
+        self.assertEqual(len(request['choices']), mind_plan.MAX_CHOICES)
+        self.assertEqual(request['needs'], {'fun': 40})
+        json.dumps(request)
+
+    def test_memory_keeps_choices_and_goal(self):
+        with tempfile.TemporaryDirectory() as folder:
+            book = memory.Memory(os.path.join(folder, 'm.json'))
+            for i in range(30):
+                book.add_choice('7', 'chose {}'.format(i), goal='Learn guitar' if i == 3 else '')
+            self.assertEqual(len(book.choices('7', 100)), memory.KEEP_CHOICES)
+            self.assertEqual(book.goal('7'), 'Learn guitar')
+            book.save()
+            again = memory.Memory(os.path.join(folder, 'm.json'))
+            self.assertEqual(again.goal('7'), 'Learn guitar')
+
+
 class Catalog(unittest.TestCase):
 
     def rows(self):
@@ -136,9 +179,15 @@ class Settings(unittest.TestCase):
             with open(os.path.join(folder, 'sim_mind_settings.json'), 'w') as f:
                 json.dump({'free_furniture': 'yes', 'keep_talking': False, 'other': 1}, f)
             values = settings.load(folder)
-            self.assertEqual(values, {'free_furniture': False, 'keep_talking': False})
+            self.assertEqual(values, dict(settings.DEFAULTS, keep_talking=False))
             settings.set_value('free_furniture', True)
             self.assertTrue(settings.load(folder)['free_furniture'])
+            settings.set_mind(123, True)
+            settings.set_mind(456, True)
+            settings.set_mind(123, False)
+            self.assertEqual(settings.load(folder)['mind_sims'], ['456'])
+            settings.set_value('mind_every_seconds', 1)
+            self.assertEqual(settings.mind_every_seconds(), 20)
 
 
 class Log(unittest.TestCase):

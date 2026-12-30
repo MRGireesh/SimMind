@@ -6,7 +6,7 @@ from interactions.base.immediate_interaction import ImmediateSuperInteraction
 from sims4.localization import LocalizationHelperTuning
 from sims4.utils import flexmethod
 
-from sim_mind import acting, facts, game
+from sim_mind import acting, facts, game, settings
 
 PREFIX = 'Sim Mind: '
 
@@ -28,8 +28,12 @@ class _Entry(ImmediateSuperInteraction):
             return TestResult(False, 'Only on Sims.')
         if acting.MENU_ON[cls.KEY] == 'own' and not target.sim_info.is_selectable:
             return TestResult(False, 'Only on your own Sims.')
-        if acting.MENU_ON[cls.KEY] == 'any' and not facts.can_talk(target.sim_info):
+        if acting.MENU_ON[cls.KEY] != 'own' and not facts.can_talk(target.sim_info):
             return TestResult(False, 'Only Sims who can talk.')
+        if acting.MENU_ON[cls.KEY] in ('mind_is_on', 'mind_is_off'):
+            on = str(target.sim_info.sim_id) in settings.mind_sims()
+            if on != (acting.MENU_ON[cls.KEY] == 'mind_is_on'):
+                return TestResult(False, 'Already switched.')
         return TestResult.TRUE
 
     def _run_interaction_gen(self, timeline):
@@ -40,8 +44,10 @@ class _Entry(ImmediateSuperInteraction):
 
 @game.guarded
 def _run(key, target, actor):
-    from sim_mind import furnish, help_window, newsim, talk
-    if key == 'talk':
+    from sim_mind import furnish, help_window, mind, newsim, talk
+    if key in ('mind_on', 'mind_off'):
+        mind.switch(target, key == 'mind_on')
+    elif key == 'talk':
         talk.start(target, actor)
     elif key == 'persona':
         talk.set_persona(target)
@@ -55,6 +61,14 @@ def _run(key, target, actor):
 
 class TalkWithClaude(_Entry):
     KEY = 'talk'
+
+
+class MindOn(_Entry):
+    KEY = 'mind_on'
+
+
+class MindOff(_Entry):
+    KEY = 'mind_off'
 
 
 class GivePersonality(_Entry):

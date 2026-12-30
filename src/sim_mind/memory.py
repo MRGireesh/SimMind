@@ -7,6 +7,7 @@ import json
 import os
 
 KEEP_LINES = 40
+KEEP_CHOICES = 20
 
 
 class Memory(object):
@@ -71,6 +72,23 @@ class Memory(object):
 
     def recent(self, sim_id, count=12):
         return list((self._sim(sim_id).get('lines') or [])[-count:])
+
+    def add_choice(self, sim_id, text, goal='', name=''):
+        """What the Sim chose to do on their own, and what they are working towards."""
+        entry = self._sim(sim_id)
+        if name:
+            entry['name'] = name
+        entry['choices'] = (entry.get('choices') or [])[-(KEEP_CHOICES - 1):] + [' '.join(str(text).split())[:300]]
+        if goal:
+            entry['goal'] = ' '.join(str(goal).split())[:300]
+
+    def choices(self, sim_id, count=8):
+        return list((self._sim(sim_id).get('choices') or [])[-count:])
+
+    def goal(self, sim_id):
+        if not self.loaded:
+            self.load()
+        return (self.sims.get(str(sim_id)) or {}).get('goal', '')
 
     def forget(self, sim_id):
         self._sim(sim_id)

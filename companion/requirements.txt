@@ -1,1 +1,3 @@
+# Only needed with "backend": "api" in settings.json (a Claude API account, paid per use).
+# With a Claude Pro or Max plan the companion uses Claude Code instead and needs nothing from here.
 anthropic>=2.25

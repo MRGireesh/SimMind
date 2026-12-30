@@ -15,7 +15,8 @@ import threading
 
 LINK_FILE = 'companion_link.json'
 TIMEOUT = 120               # seconds; Claude can take a while to think
-MAX_WAITING = 3
+MAX_WAITING = 6
+WORKERS = 3             # answers fetched at once, so a talk never waits behind a Sim's own choice
 
 NOT_RUNNING = ('The Sim Mind companion app is not running. Start it with start_companion.bat'
                ', leave its window open, then try again.')
@@ -34,7 +35,7 @@ class Link(object):
         self.done = queue.Queue()
         self.waiting = 0
         self.lock = threading.Lock()
-        self.thread = None
+        self.threads = []
 
     # ---- the game's side -------------------------------------------------------------------
 
@@ -83,10 +84,13 @@ class Link(object):
     # ---- the background thread -------------------------------------------------------------
 
     def _start(self):
-        if self.thread is not None and self.thread.is_alive():
-            return
-        self.thread = threading.Thread(target=self._work, name='SimMindLink', daemon=True)
-        self.thread.start()
+        with self.lock:
+            self.threads = [t for t in self.threads if t.is_alive()]
+            if len(self.threads) >= min(WORKERS, max(1, self.waiting)):
+                return
+            thread = threading.Thread(target=self._work, name='SimMindLink', daemon=True)
+            self.threads.append(thread)
+        thread.start()
 
     def _work(self):
         while True:

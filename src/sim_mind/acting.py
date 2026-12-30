@@ -44,14 +44,19 @@ CAN_TALK = {'CHILD', 'TEEN', 'YOUNGADULT', 'ADULT', 'ELDER'}
 
 MENU = {
     'talk': 'Talk with Claude',
+    'mind_on': 'Let Claude be their mind',
+    'mind_off': 'Stop Claude being their mind',
     'persona': 'Give this Sim a personality',
     'furnish': 'Furnish around here',
     'new_sim': 'Make a new Sim',
     'settings': 'Status and help',
 }
-# Who the entry is on: 'any' Sim that can talk, or only your 'own' Sims.
-MENU_ON = {'talk': 'any', 'persona': 'any', 'furnish': 'own', 'new_sim': 'own', 'settings': 'own'}
-MENU_CLASS = {'talk': 'TalkWithClaude', 'persona': 'GivePersonality', 'furnish': 'FurnishHere',
+# Who the entry is on: 'any' Sim that can talk, or only your 'own' Sims. The two mind entries are on any Sim
+# that can talk, and only one of them shows at a time: switch on while Claude is not their mind, off while it is.
+MENU_ON = {'talk': 'any', 'mind_on': 'mind_is_off', 'mind_off': 'mind_is_on', 'persona': 'any', 'furnish': 'own',
+           'new_sim': 'own', 'settings': 'own'}
+MENU_CLASS = {'talk': 'TalkWithClaude', 'mind_on': 'MindOn', 'mind_off': 'MindOff', 'persona': 'GivePersonality',
+              'furnish': 'FurnishHere',
               'new_sim': 'MakeNewSim', 'settings': 'SimMindStatus'}
 
 

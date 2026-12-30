@@ -72,6 +72,9 @@ def _wrap_ready(original):
             menu.add_to_sims(services.get_instance_manager(sims4.resources.Types.OBJECT))
             del _ALARM[:]
             _start_alarm()
+            from sim_mind import mind, settings
+            if settings.mind_sims():
+                mind.start()
             port, _ = game.LINK.read_link()
             logbook.event('session', 'lot loaded; companion link file {}'.format(
                 'found (port {})'.format(port) if port else 'not found yet'))
@@ -176,6 +179,21 @@ def _find(text):
     return '\n'.join(lines)
 
 
+def _mind(text):
+    """simmind.mind on|off for the Sim you control now; simmind.mind alloff for everyone."""
+    from sim_mind import mind, settings
+    word = (text or 'on').lower()
+    if word == 'alloff':
+        for sim_id in settings.mind_sims():
+            settings.set_mind(sim_id, False)
+        return 'Claude is nobody\'s mind now.'
+    me = _active_info()
+    if me is None:
+        return 'No active Sim.'
+    mind.switch(me, word != 'off')
+    return 'Claude is {} mind {}.'.format(me.first_name + '\'s', 'now' if word != 'off' else 'no longer')
+
+
 def _forget(_):
     from sim_mind import talk
     target_id = talk.LAST_PAIR[0]
@@ -194,3 +212,4 @@ _command('report', _report)
 _command('status', _status)
 _command('find', _find)
 _command('forget', _forget)
+_command('mind', _mind)

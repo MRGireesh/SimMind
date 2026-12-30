@@ -14,6 +14,10 @@ DEFAULTS = {
     'mind_show_thoughts': True,     # true: a small card shows what the Sim is thinking when they choose
     'react_on_their_own': True,     # true: Sims Claude plays react by themselves when someone does something to them
     'react_every_seconds': 30,      # the shortest real time between two reactions of one Sim
+    'mind_households': [],          # ids of the households that think together (switch it from a Sim's menu)
+    'household_every_seconds': 120, # the shortest real time between two choices of one household
+    'offscreen_on': True,           # true: mind households you are not playing keep living their lives
+    'offscreen_every_hours': 24,    # Sim hours between two off-screen updates of a household
 }
 PATH = [None]
 _cache = {}
@@ -94,3 +98,37 @@ def mind_every_seconds():
 
 def show_thoughts():
     return bool(get('mind_show_thoughts'))
+
+
+def mind_households():
+    return [str(i) for i in (get('mind_households') or []) if str(i).isdigit()]
+
+
+def set_household(household_id, on):
+    ids = [i for i in mind_households() if i != str(household_id)]
+    if on:
+        ids.append(str(household_id))
+    set_value('mind_households', ids)
+
+
+def stop_all():
+    set_value('mind_sims', [])
+    set_value('mind_households', [])
+
+
+def household_every_seconds():
+    try:
+        return max(30, int(get('household_every_seconds')))
+    except (TypeError, ValueError):
+        return 120
+
+
+def offscreen_on():
+    return bool(get('offscreen_on'))
+
+
+def offscreen_every_hours():
+    try:
+        return max(4, int(get('offscreen_every_hours')))
+    except (TypeError, ValueError):
+        return 24

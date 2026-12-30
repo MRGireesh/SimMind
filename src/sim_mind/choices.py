@@ -153,13 +153,20 @@ def objects(sim, context, choices, deeds, limit=mind_plan.MAX_CHOICES - 30, spea
             return
 
 
-def people(sim, me_info, choices, deeds, skip=(), most=5, menus=False, context=None, budget=SCAN_SECONDS):
+def people(sim, me_info, choices, deeds, skip=(), most=5, menus=False, context=None, budget=SCAN_SECONDS,
+           family_with=(), care=False):
     """The Sims nearby, with how this Sim gets along with each, and what it may start with them: socials, and
     with menus=True also what the game offers on that Sim (join them, dance with them, and so on).
-    skip: sim ids whose socials are left out, such as the Sim already being talked to."""
+    skip: sim ids whose socials are left out, such as the Sim already being talked to.
+    family_with: partners with whom family life (trying for a baby) may be chosen, from the household's mind.
+    care: babies and toddlers of the home are included too, for what the game offers to look after them."""
     found, nearby = [], []
     for other in _try(lambda: list(services.sim_info_manager().instanced_sims_gen()), []):
-        if other is sim or not facts.can_talk(_try(lambda: other.sim_info)):
+        other_info = _try(lambda: other.sim_info)
+        if other is sim or other_info is None:
+            continue
+        if not facts.can_talk(other_info) and not (care and _try(
+                lambda: other_info.household_id == me_info.household_id, False)):
             continue
         far = distance(sim, other)
         if far <= NEAR:
@@ -171,7 +178,7 @@ def people(sim, me_info, choices, deeds, skip=(), most=5, menus=False, context=N
         together = facts.relationship(me_info, info)
         found.append({'name': '{} {}'.format(info.first_name, info.last_name).strip(), 'age': str(info.age.name),
                       'metres_away': int(far), 'mood': facts.describe(info).get('mood', ''), 'with_you': together})
-        if info.sim_id not in skip:
+        if info.sim_id not in skip and facts.can_talk(info):
             family = facts.is_family(me_info, info)
             for action in mind_plan.social_actions(str(me_info.age.name), str(info.age.name), family):
                 _add(choices, deeds, 's', 'With {}: {}'.format(info.first_name, action.replace('_', ' ')),
@@ -187,7 +194,11 @@ def people(sim, me_info, choices, deeds, skip=(), most=5, menus=False, context=N
                 if what not in seen and (romance_ok or not mind_plan.romantic(what)):
                     seen.add(what)
                     _add(choices, deeds, 'p', what[:80], ('aop', aop, info.sim_id))
-            menu(other, context, scan, choices, add, most=6)
+            if info.sim_id in family_with and romance_ok:
+                with mind_plan.allowing(mind_plan.FAMILY_LIFE):
+                    menu(other, context, scan, choices, add, most=6)
+            else:
+                menu(other, context, scan, choices, add, most=6)
     return found
 
 

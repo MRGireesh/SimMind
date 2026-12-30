@@ -8,6 +8,7 @@ import os
 
 KEEP_LINES = 40
 KEEP_CHOICES = 20
+KEEP_EVENTS = 30
 
 
 class Memory(object):
@@ -89,6 +90,32 @@ class Memory(object):
         if not self.loaded:
             self.load()
         return (self.sims.get(str(sim_id)) or {}).get('goal', '')
+
+    def add_event(self, sim_id, text, name=''):
+        """A life event: something that changed in the game for this Sim, on screen or off it."""
+        entry = self._sim(sim_id)
+        if name:
+            entry['name'] = name
+        entry['events'] = (entry.get('events') or [])[-(KEEP_EVENTS - 1):] + [' '.join(str(text).split())[:300]]
+
+    def events(self, sim_id, count=8):
+        return list((self._sim(sim_id).get('events') or [])[-count:])
+
+    def plan(self, household_id):
+        return (self._sim('household_' + str(household_id)).get('plan') or '')
+
+    def set_plan(self, household_id, text, name=''):
+        entry = self._sim('household_' + str(household_id))
+        if name:
+            entry['name'] = name
+        if text:
+            entry['plan'] = ' '.join(str(text).split())[:400]
+
+    def household_value(self, household_id, key, default=None):
+        return self._sim('household_' + str(household_id)).get(key, default)
+
+    def set_household_value(self, household_id, key, value):
+        self._sim('household_' + str(household_id))[key] = value
 
     def forget(self, sim_id):
         self._sim(sim_id)

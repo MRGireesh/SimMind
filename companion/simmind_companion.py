@@ -60,7 +60,7 @@ USAGE_FILE = HERE / 'usage.json'
 LOG_FOLDER = DATA / 'logs'
 LINK_FILE = 'companion_link.json'
 WORK_FOLDER = DATA / 'claude_code_work'   # an empty folder, so Claude Code loads no project files
-VERSION = '0.4.0'
+VERSION = '0.5.0'
 
 DEFAULT_SETTINGS = {
     # "auto": your Claude plan through Claude Code if it is installed and no API key is set, else the API.
@@ -161,6 +161,42 @@ Stay suitable for a teen-rated game.
 "thought" is one short first-person thought, the way the Sim would think it. "say" is a line spoken aloud, only \
 when you chose a social, otherwise empty. "goal" is what you are working towards now, in one short sentence: keep \
 the same goal until it is done or something changes."""
+
+HOUSEHOLD_SYSTEM = """You are the minds of the Sims in one household of The Sims 4, all at once. Each member \
+is their own person with their own traits, mood, needs, goal and relationships, and you choose for each of them, \
+separately, the way that real person would. Nobody is talking to you. Each member has their own list of what they \
+can do right now, each with an id; for each member choose exactly one id from their own list.
+
+How each person chooses: a need below about 25 percent comes first. Work comes before fun: when a shift starts \
+soon, get ready and leave on time. Look after the children and babies, keep the home clean and fed, and share the \
+chores so one person does not do everything. Follow each person's goal and the household plan, and coordinate: \
+if one cooks, the others don't cook too; partners spend time together; a couple decides together about big steps \
+such as dating, moving in, an engagement, a wedding or trying for a baby, and only takes such a step when both \
+want it, the relationship is strong and it fits their goals. Keep continuity with recent choices and don't repeat \
+one thing many times. Choose "wait" for someone when what they are doing now is still right. Stay suitable for a \
+teen-rated game: nothing explicit, ever.
+
+For each member: "thought" is one short first-person thought, "say" a line spoken aloud only when they chose a \
+social (otherwise empty), "goal" what they are working towards in one short sentence (keep it until it is done or \
+things change). "plan" is the household's shared plan for the coming days, in one or two short sentences."""
+
+OFFSCREEN_SYSTEM = """You are the storyteller of The Sims 4 for households the player is not playing right now. \
+Time has passed for them off screen. Decide, realistically, what happened in their lives in that time: the small \
+everyday things and, now and then, a bigger step. Go by each Sim's traits, mood, career, skills, goals, the \
+household plan and how the Sims get along. Most stretches bring a few small changes; big events (a promotion, an \
+engagement, a wedding, a baby on the way) are rare and only follow what came before: a wedding only after an \
+engagement, a baby only for an adult couple in a strong relationship who planned it.
+
+Give between 1 and 6 events. Each event has a "type" from the list, "who" (a member id), "with" (the id of the \
+other Sim for relationship events, otherwise empty), "change" for friendship, romance, skill and mood events \
+(friendship and romance: much_worse, worse, better or much_better; skill: better or much_better; otherwise same), \
+"skill" (the skill's name, only for a skill event), "feeling" (only for a mood event) and "story", one short \
+sentence of what happened, as the game would tell it. Only use ids given in the message. Romance only between \
+adults who are not family. Stay suitable for a teen-rated game: nothing explicit, ever. "plan" is the household's \
+updated plan."""
+
+OFFSCREEN_TYPES = ['friendship', 'romance', 'skill', 'promotion', 'demotion', 'mood', 'engaged', 'married',
+                   'pregnant', 'note']
 
 _lock = threading.Lock()
 _conversations = {}         # sim id -> list of messages, only ever appended to
@@ -834,7 +870,102 @@ def mind(body):
     return answer
 
 
-ROUTES = {'/chat': chat, '/furnish': furnish, '/newsim': new_sim, '/mind': mind}
+def _member_text(sim):
+    """One household member, for the household and off-screen messages."""
+    parts = ['{} (id {})'.format(sim.get('name', 'a Sim'), sim.get('key', '?')),
+             'About them: ' + json.dumps({k: v for k, v in sim.items()
+                                          if k not in ('id', 'key', 'choices', 'needs', 'doing', 'recent', 'heard',
+                                                       'persona', 'goal', 'events')}, ensure_ascii=False)]
+    if sim.get('persona'):
+        parts.append('Who they are, as the player described them: ' + str(sim['persona']))
+    if sim.get('needs'):
+        parts.append('Needs (100 is full, 0 is empty): ' + ', '.join(
+            '{} {}%'.format(k, v) for k, v in sorted(sim['needs'].items())))
+    if sim.get('doing') is not None:
+        parts.append('Doing now: ' + (', '.join(sim.get('doing') or []) or 'nothing much'))
+    if sim.get('goal'):
+        parts.append('Goal: ' + str(sim['goal']))
+    if sim.get('recent'):
+        parts.append('Chose lately, oldest first:\n  - ' + '\n  - '.join(sim['recent']))
+    if sim.get('events'):
+        parts.append('Life events lately, oldest first:\n  - ' + '\n  - '.join(sim['events']))
+    if sim.get('heard'):
+        parts.append('What others just did to them:\n  - ' + '\n  - '.join(sim['heard']))
+    if sim.get('choices'):
+        parts.append('What they can do now (id: what):\n' + '\n'.join(
+            '  {}: {}'.format(c['id'], c.get('what', '')) for c in sim['choices']))
+    return '\n'.join(parts)
+
+
+def household(body):
+    members = [m for m in body.get('members') or [] if isinstance(m, dict) and isinstance(m.get('key'), str)]
+    members = [m for m in members if [c for c in m.get('choices') or [] if isinstance(c, dict)
+                                      and isinstance(c.get('id'), str)]]
+    if not members:
+        raise Refused('The game offered nothing to choose from.')
+    props, required = {}, []
+    for m in members:
+        ids = [c['id'] for c in m['choices'] if isinstance(c, dict) and isinstance(c.get('id'), str)]
+        props[m['key']] = {'type': 'object', 'additionalProperties': False,
+                           'required': ['thought', 'choice', 'say', 'goal'],
+                           'properties': {'thought': {'type': 'string'}, 'choice': {'type': 'string', 'enum': ids},
+                                          'say': {'type': 'string'}, 'goal': {'type': 'string'}}}
+        required.append(m['key'])
+    props['plan'] = {'type': 'string'}
+    required.append('plan')
+    schema = {'type': 'object', 'additionalProperties': False, 'required': required, 'properties': props}
+    parts = ['The {} household. Where and when: {}'.format(body.get('name', ''), body.get('now', ''))]
+    if body.get('plan'):
+        parts.append('The household plan so far: ' + str(body['plan']))
+    if body.get('others'):
+        parts.append('Others in the home (children, babies, Sims not choosing now): ' +
+                     json.dumps(body['others'], ensure_ascii=False))
+    if body.get('together'):
+        parts.append('How the members get along: ' + json.dumps(body['together'], ensure_ascii=False))
+    for m in members:
+        parts.append('--- Member ' + _member_text(m))
+    answer, _, spent = ask(HOUSEHOLD_SYSTEM, [{'role': 'user', 'content': '\n\n'.join(parts)}], schema,
+                           'household ' + str(body.get('name', '?')), light=True)
+    answer['cost'] = 'about ${:.4f}'.format(spent)
+    return answer
+
+
+def offscreen(body):
+    members = [m for m in body.get('members') or [] if isinstance(m, dict) and isinstance(m.get('key'), str)]
+    if not members:
+        raise Refused('No Sims to tell a story about.')
+    keys = [m['key'] for m in members]
+    others = [o['key'] for o in body.get('known') or [] if isinstance(o, dict) and isinstance(o.get('key'), str)]
+    event = {'type': 'object', 'additionalProperties': False,
+             'required': ['type', 'who', 'with', 'change', 'skill', 'feeling', 'story'],
+             'properties': {'type': {'type': 'string', 'enum': OFFSCREEN_TYPES},
+                            'who': {'type': 'string', 'enum': keys},
+                            'with': {'type': 'string', 'enum': [''] + keys + others},
+                            'change': {'type': 'string', 'enum': CHANGES},
+                            'skill': {'type': 'string'}, 'feeling': {'type': 'string', 'enum': FEELINGS},
+                            'story': {'type': 'string'}}}
+    schema = {'type': 'object', 'additionalProperties': False, 'required': ['events', 'plan'],
+              'properties': {'events': {'type': 'array', 'items': event}, 'plan': {'type': 'string'}}}
+    parts = ['The {} household. About {} Sim hours have passed since their last update. Now: {}'.format(
+        body.get('name', ''), body.get('hours', 24), body.get('now', ''))]
+    if body.get('plan'):
+        parts.append('The household plan so far: ' + str(body['plan']))
+    if body.get('together'):
+        parts.append('How they get along: ' + json.dumps(body['together'], ensure_ascii=False))
+    if body.get('known'):
+        parts.append('Other Sims they know (id, name, how they get along): ' +
+                     json.dumps(body['known'], ensure_ascii=False))
+    for m in members:
+        parts.append('--- Member ' + _member_text(m))
+    answer, _, spent = ask(OFFSCREEN_SYSTEM, [{'role': 'user', 'content': '\n\n'.join(parts)}], schema,
+                           'off screen ' + str(body.get('name', '?')), light=True)
+    answer['events'] = (answer.get('events') or [])[:6]
+    answer['cost'] = 'about ${:.4f}'.format(spent)
+    return answer
+
+
+ROUTES = {'/chat': chat, '/furnish': furnish, '/newsim': new_sim, '/mind': mind, '/mind/household': household,
+          '/mind/offscreen': offscreen}
 
 
 # ---- the little web server the game talks to -------------------------------------------------

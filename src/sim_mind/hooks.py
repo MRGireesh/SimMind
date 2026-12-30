@@ -81,6 +81,9 @@ def _wrap_ready(original):
             from sim_mind import mind, settings
             if settings.mind_sims():
                 mind.start()
+            if settings.mind_households():
+                from sim_mind import offscreen
+                offscreen.start()
             port, _, where = game.LINK.find_link()
             logbook.event('session', 'lot loaded; companion link file {}'.format(
                 'found in {} (port {})'.format(where, port) if port else 'not found yet (looked in {} and {})'.format(
@@ -188,17 +191,52 @@ def _find(text):
 
 def _mind(text):
     """simmind.mind on|off for the Sim you control now; simmind.mind alloff for everyone."""
-    from sim_mind import mind, settings
+    from sim_mind import mind
     word = (text or 'on').lower()
     if word == 'alloff':
-        for sim_id in settings.mind_sims():
-            settings.set_mind(sim_id, False)
+        from sim_mind import household
+        household.stop_all()
         return 'Claude is nobody\'s mind now.'
     me = _active_info()
     if me is None:
         return 'No active Sim.'
     mind.switch(me, word != 'off')
     return 'Claude is {} mind {}.'.format(me.first_name + '\'s', 'now' if word != 'off' else 'no longer')
+
+
+def _household(text):
+    """simmind.household on|off for the household of the Sim you control now."""
+    from sim_mind import household
+    me = _active_info()
+    if me is None:
+        return 'No active Sim.'
+    if (text or 'on').lower() == 'off':
+        household.take(me)
+        return 'The household is back to the game\'s own choices.'
+    household.give(me)
+    return 'The household now lives on its own with Claude.'
+
+
+def _stop_all(_):
+    from sim_mind import household
+    household.stop_all()
+    return 'Claude is nobody\'s mind now.'
+
+
+def _track(text):
+    """simmind.track: lists every Sim Mind in the console; simmind.track window opens it in a window too."""
+    from sim_mind import track
+    if (text or '').lower() == 'window':
+        track.show()
+    return track.text()
+
+
+def _offscreen(_):
+    """simmind.offscreen: asks now what happened to every mind household you are not playing."""
+    from sim_mind import offscreen
+    count = offscreen.check(force=True)
+    return 'Asked about {} household(s). The changes show on a card when Claude answers.'.format(count) if count \
+        else 'No mind household is off screen right now.'
 
 
 def _check(_):
@@ -228,3 +266,8 @@ _command('find', _find)
 _command('forget', _forget)
 _command('mind', _mind)
 _command('check', _check)
+_command('household', _household)
+_command('stopall', _stop_all)
+_command('stop', _stop_all)
+_command('track', _track)
+_command('offscreen', _offscreen)

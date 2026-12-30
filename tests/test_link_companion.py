@@ -377,9 +377,6 @@ class Companion(unittest.TestCase):
         self.assertIn('about $', text)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 
     def test_mind_chooses_from_what_the_game_offers(self):
         ANSWERS.append(({'thought': 'I am starving.', 'choice': 'o1', 'say': '', 'goal': 'Get a snack'}, 'end_turn'))
@@ -397,6 +394,45 @@ if __name__ == '__main__':
         prompt = sent['messages'][0]['content']
         self.assertIn('hunger 12%', prompt)
         self.assertIn('o1: Fridge: grab snack', prompt)
+
+    def test_household_thinks_together_in_one_call(self):
+        ANSWERS.append(({'m0': {'thought': 'Shift soon.', 'choice': 'a1', 'say': '', 'goal': 'Get promoted'},
+                         'm1': {'thought': 'Pip needs food.', 'choice': 'p2', 'say': '', 'goal': 'Care for Pip'},
+                         'plan': 'Max works; Ana looks after Pip.'}, 'end_turn'))
+        body = {'name': 'Bell', 'now': {'hour': 8}, 'plan': '', 'others': [{'name': 'Pip', 'age': 'TODDLER'}],
+                'together': {'Max and Ana': {'romance': 60}},
+                'members': [{'key': 'm0', 'name': 'Max', 'next_shift_starts_in_hours': 1.0,
+                             'choices': [{'id': 'a1', 'what': 'Alone: get ready'}, {'id': 'wait', 'what': 'Carry on'}]},
+                            {'key': 'm1', 'name': 'Ana',
+                             'choices': [{'id': 'p2', 'what': 'With Pip: feed'}, {'id': 'wait', 'what': 'Carry on'}]}]}
+        reply, error = self.link.call('/mind/household', body)
+        self.assertIsNone(error)
+        self.assertEqual(reply['m1']['choice'], 'p2')
+        sent = REQUESTS[-1]['body']
+        props = sent['output_config']['format']['schema']['properties']
+        self.assertEqual(props['m0']['properties']['choice']['enum'], ['a1', 'wait'])
+        self.assertEqual(props['m1']['properties']['choice']['enum'], ['p2', 'wait'])
+        self.assertIn('plan', props)
+        prompt = sent['messages'][0]['content']
+        self.assertIn('next_shift_starts_in_hours', prompt)
+        self.assertIn('p2: With Pip: feed', prompt)
+
+    def test_offscreen_events_use_only_known_ids(self):
+        ANSWERS.append(({'events': [{'type': 'friendship', 'who': 'm0', 'with': 'k0', 'change': 'better',
+                                     'skill': '', 'feeling': 'fine', 'story': 'Max and Nia had lunch.'}],
+                         'plan': 'Keep in touch with Nia.'}, 'end_turn'))
+        body = {'name': 'Bell', 'hours': 24, 'members': [{'key': 'm0', 'name': 'Max', 'skills': {'Cooking': 3}}],
+                'known': [{'key': 'k0', 'name': 'Nia', 'with': {'Max': {'friendship': 20}}}]}
+        reply, error = self.link.call('/mind/offscreen', body)
+        self.assertIsNone(error)
+        self.assertEqual(reply['events'][0]['with'], 'k0')
+        schema = REQUESTS[-1]['body']['output_config']['format']['schema']
+        item = schema['properties']['events']['items']['properties']
+        self.assertEqual(item['who']['enum'], ['m0'])
+        self.assertEqual(item['with']['enum'], ['', 'm0', 'k0'])
+        self.assertIn('pregnant', item['type']['enum'])
+        self.assertIn('24 Sim hours', REQUESTS[-1]['body']['messages'][0]['content'])
+
 
 @unittest.skipUnless(sys.version_info >= (3, 9) and os.name == 'posix', 'needs Python 3.9+ on Linux or Mac')
 class ClaudeCodeBackend(unittest.TestCase):
@@ -551,3 +587,7 @@ class ClaudeCodeBackend(unittest.TestCase):
         health, _ = self.link.call('/health', None)
         self.assertEqual(health['backend'], 'claude_code')
         self.assertIn('Claude plan', health['status_line'])
+
+
+if __name__ == '__main__':
+    unittest.main()

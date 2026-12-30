@@ -18,9 +18,31 @@ BLOCKED = ('debug', 'cheat', 'sell', 'delete', 'destroy', 'reset', 'testing', 't
 MOTIVES = ('hunger', 'energy', 'bladder', 'hygiene', 'fun', 'social')
 
 
+FAMILY_LIFE = ('try_for_baby', 'tryforbaby')     # allowed only between partners, in a household's own mind
+_allowing = []
+
+
+class allowing(object):
+    """with allowing(FAMILY_LIFE): ... lets those words through for a moment, for a couple's menu."""
+
+    def __init__(self, words):
+        self.words = tuple(words)
+
+    def __enter__(self):
+        _allowing.append(self.words)
+
+    def __exit__(self, *_):
+        _allowing.pop()
+
+
 def usable(name):
     low = str(name or '').lower()
-    return bool(low) and not any(word in low for word in BLOCKED)
+    allowed = set(word for words in _allowing for word in words)
+    return bool(low) and not any(word in low for word in BLOCKED if word not in allowed or
+                                 any(hard in low for hard in HARD_BLOCKED))
+
+
+HARD_BLOCKED = ('woohoo', 'wickedwhims', 'ww_', 'nsfw', 'sex', 'nude', 'naked', 'strip')
 
 
 def words(name):

@@ -30,6 +30,15 @@ class _Entry(ImmediateSuperInteraction):
             return TestResult(False, 'Only on your own Sims.')
         if acting.MENU_ON[cls.KEY] != 'own' and not facts.can_talk(target.sim_info):
             return TestResult(False, 'Only Sims who can talk.')
+        if acting.MENU_ON[cls.KEY] in ('household_is_on', 'household_is_off'):
+            from sim_mind import household
+            if household.is_on(target.sim_info) != (acting.MENU_ON[cls.KEY] == 'household_is_on'):
+                return TestResult(False, 'Already switched.')
+            if acting.MENU_ON[cls.KEY] == 'household_is_off' and not household.grown(
+                    household.household_of(target.sim_info)):
+                return TestResult(False, 'No grown-ups in this household.')
+        if acting.MENU_ON[cls.KEY] == 'any_mind' and not settings.mind_sims():
+            return TestResult(False, 'No Sim Minds.')
         if acting.MENU_ON[cls.KEY] in ('mind_is_on', 'mind_is_off'):
             on = str(target.sim_info.sim_id) in settings.mind_sims()
             if on != (acting.MENU_ON[cls.KEY] == 'mind_is_on'):
@@ -57,6 +66,15 @@ def _run(key, target, actor):
         newsim.start(target)
     elif key == 'settings':
         help_window.show()
+    elif key in ('household_on', 'household_off'):
+        from sim_mind import household
+        (household.give if key == 'household_on' else household.take)(target)
+    elif key == 'track':
+        from sim_mind import track
+        track.show()
+    elif key == 'stop_all':
+        from sim_mind import household
+        household.stop_all()
 
 
 class TalkWithClaude(_Entry):
@@ -85,6 +103,22 @@ class MakeNewSim(_Entry):
 
 class SimMindStatus(_Entry):
     KEY = 'settings'
+
+
+class HouseholdMindOn(_Entry):
+    KEY = 'household_on'
+
+
+class HouseholdMindOff(_Entry):
+    KEY = 'household_off'
+
+
+class TrackMinds(_Entry):
+    KEY = 'track'
+
+
+class StopAllMinds(_Entry):
+    KEY = 'stop_all'
 
 
 @game.guarded

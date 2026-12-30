@@ -63,8 +63,11 @@ def _look(mine):
     if mine != _loop[0]:
         return
     try:
+        from sim_mind import household
+        together = household.think_together()        # Sims whose household thinks as one
         for sim_id in settings.mind_sims():
-            _think(sim_id)
+            if sim_id not in together:
+                _think(sim_id)
     except Exception:
         game.log_error('mind look')
     if settings.mind_sims():
@@ -139,13 +142,29 @@ def _doing(sim):
 
 # ---- choosing ----------------------------------------------------------------------------------
 
-def _think(sim_id):
+def free(sim_id, every):
+    """The Sim if it is on the lot, not waiting for Claude, past its time, and not busy; otherwise None."""
     sim = game.sim(int(sim_id))
     if sim is None or sim_id in _waiting:
-        return
-    if game.real_seconds() - _last.get(sim_id, -1e9) < settings.mind_every_seconds():
-        return
-    if _busy(sim_id, sim):
+        return None
+    if game.real_seconds() - _last.get(sim_id, -1e9) < every:
+        return None
+    if _busy(sim_id, sim) or at_work_time(sim.sim_info):
+        return None
+    return sim
+
+
+def at_work_time(sim_info):
+    """True during their shift when they are not at work yet: the game sends them, so the mind leaves it be."""
+    tracker = _try(lambda: sim_info.career_tracker)
+    if tracker is None or _try(lambda: tracker.currently_at_work, False):
+        return False
+    return bool(_try(lambda: tracker.currently_during_work_hours, False))
+
+
+def _think(sim_id):
+    sim = free(sim_id, settings.mind_every_seconds())
+    if sim is None:
         return
     me_info = sim.sim_info
     context = game.context(sim)
@@ -173,15 +192,24 @@ def _chose(sim_id, deeds, reply, error, asked):
     sim = game.sim(int(sim_id))
     if sim is None or sim_id not in settings.mind_sims():
         return
-    me_info = sim.sim_info
     if error is None:
         choice, thought, line, goal, error = mind_plan.clean_mind(reply, set(deeds))
     if error:
-        logbook.warn('act', 'mind of {}: {}'.format(me_info.first_name, error))
-        if game.real_seconds() - _problem[0] > 300:     # tell the player, but not over and over
-            _problem[0] = game.real_seconds()
-            ui.card('Sim Mind', error)
+        problem(sim.sim_info.first_name, error)
         return
+    apply(sim, sim_id, deeds, choice, thought, line, goal, asked)
+
+
+def problem(who, error):
+    logbook.warn('act', 'mind of {}: {}'.format(who, error))
+    if game.real_seconds() - _problem[0] > 300:     # tell the player, but not over and over
+        _problem[0] = game.real_seconds()
+        ui.card('Sim Mind', error)
+
+
+def apply(sim, sim_id, deeds, choice, thought, line, goal, asked):
+    """Does what the mind chose, shows it and remembers it. Used for one Sim and for a household."""
+    me_info = sim.sim_info
     kind, what, target, summary = deeds[choice]
     took = game.real_seconds() - asked
     done = _do(sim, sim_id, kind, what, target)
@@ -218,6 +246,31 @@ def _do(sim, sim_id, kind, what, target):
     else:
         _chosen[sim_id] = (started, now)
     return True
+
+
+def asking(sim_id, now):
+    _waiting.add(sim_id)
+    _last[sim_id] = now
+
+
+def answered(sim_id):
+    _waiting.discard(sim_id)
+
+
+def again_soon(sim_id, seconds=10):
+    _last[sim_id] = game.real_seconds() - settings.mind_every_seconds() + seconds
+
+
+def heard_lately(sim_id):
+    return _heard.pop(sim_id, [])
+
+
+def needs(sim_info):
+    return _needs(sim_info)
+
+
+def doing(sim):
+    return _doing(sim)
 
 
 def busy_with(sim_id, interaction):

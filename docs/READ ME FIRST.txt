@@ -1,4 +1,4 @@
-SIM MIND 0.4.0 - Claude inside The Sims 4
+SIM MIND 0.5.0 - Claude inside The Sims 4
 ==========================================
 
 Works with your Claude Pro or Max plan, through Claude Code. No API account and no extra payment are needed.
@@ -20,6 +20,44 @@ teens or family, and adult-only, selling, deleting and cheat interactions are ne
 
 Switch it off from the same menu: "Sim Mind: Stop Claude being their mind". Turn it on for several Sims and
 they react to each other: what one does to another is passed on to the other's mind.
+
+
+GIVE SIM MIND TO A WHOLE HOUSEHOLD
+----------------------------------
+Click any grown-up Sim and choose "Sim Mind: Give Sim Mind to this household". Every young adult, adult and
+elder in it gets their own mind, and they live on their own as a family. Children, toddlers and babies keep the
+game's own choices, and the grown-ups look after them.
+
+Whenever some of them are free, the household thinks together in one call to Claude, so they share the chores,
+feed and care for the little ones, keep the home running, and plan around work: during a shift the mind steps
+back and the game sends them to work, and the next shift time is part of what they plan with. Each Sim keeps
+their own goal, and the household keeps a shared plan for the coming days.
+
+A couple can take big steps when both want it and the relationship is strong: dates, a proposal, a wedding, and
+trying for a baby through the game's own "Try for Baby" (fade to black, nothing explicit). That is only ever
+offered between two grown-up partners in the household, never with family, children or teens. WooHoo and
+adult mod interactions are never chosen.
+
+Off screen: the game does not run Sims who are not on the lot you are playing. So when nobody of a mind household
+is on your lot, Sim Mind counts the Sim hours, and every 24 of them Claude tells what happened in their lives and
+the mod makes it real in the game: friendship and romance bars go up or down, skills go up, jobs get promotions
+(or a demotion), moods change, couples get engaged and later married, and a couple who planned it can be
+expecting a baby. Each change is checked first (a wedding only after an engagement, a baby only for a grown-up
+couple with strong romance and room in the home) and anything that doesn't fit is left out. A card tells you
+"While you were away" with the list, and every change is in the logs folder. Moving house or moving someone in
+is not done off screen. You can change the 24 with "offscreen_every_hours", or switch it off with "offscreen_on".
+
+Track and stop, any time in the game:
+  Sim Mind: See what Sim Minds are doing   who has a mind, what they are doing or that they are off this lot,
+                                           their goal, the household plan and their latest life events
+  Sim Mind: Stop Claude being their mind   one Sim
+  Sim Mind: Take Sim Mind from this household   the whole household
+  Sim Mind: Stop all Sim Minds             everyone at once
+The same from the cheat console: simmind.track, simmind.household off, simmind.stopall.
+
+Your Pro plan: a household uses one call for everyone who is free, at most once every 120 seconds
+("household_every_seconds"), on the lighter model, and off screen one call per household per 24 Sim hours. A big
+household playing for hours still uses your Pro limits faster than one Sim; raise the seconds if you run out.
 
 
 TALK WITH A SIM
@@ -137,6 +175,12 @@ CHEAT CONSOLE (Ctrl+Shift+C)
   simmind.mind on            let Claude be the mind of the Sim you control now
   simmind.mind off           stop it for that Sim
   simmind.mind alloff        stop it for every Sim
+  simmind.household on       give Sim Mind to the household of the Sim you control now
+  simmind.household off      take it from that household
+  simmind.stopall            stop every Sim Mind and household at once
+  simmind.track              list every Sim Mind: what they do, their goal and latest life events
+                             (simmind.track window shows it in a window)
+  simmind.offscreen          ask now what happened to the mind households you are not playing
   simmind.say <words>        say something to the last Sim you talked with
   simmind.talk               open the text box again for that Sim
   simmind.furnish <words>    furnish around your active Sim

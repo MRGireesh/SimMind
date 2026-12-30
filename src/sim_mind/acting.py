@@ -50,14 +50,20 @@ MENU = {
     'furnish': 'Furnish around here',
     'new_sim': 'Make a new Sim',
     'settings': 'Status and help',
+    'household_on': 'Give Sim Mind to this household',
+    'household_off': 'Take Sim Mind from this household',
+    'track': 'See what Sim Minds are doing',
+    'stop_all': 'Stop all Sim Minds',
 }
 # Who the entry is on: 'any' Sim that can talk, or only your 'own' Sims. The two mind entries are on any Sim
 # that can talk, and only one of them shows at a time: switch on while Claude is not their mind, off while it is.
 MENU_ON = {'talk': 'any', 'mind_on': 'mind_is_off', 'mind_off': 'mind_is_on', 'persona': 'any', 'furnish': 'own',
-           'new_sim': 'own', 'settings': 'own'}
+           'new_sim': 'own', 'settings': 'own', 'household_on': 'household_is_off', 'household_off': 'household_is_on',
+           'track': 'any_mind', 'stop_all': 'any_mind'}
 MENU_CLASS = {'talk': 'TalkWithClaude', 'mind_on': 'MindOn', 'mind_off': 'MindOff', 'persona': 'GivePersonality',
               'furnish': 'FurnishHere',
-              'new_sim': 'MakeNewSim', 'settings': 'SimMindStatus'}
+              'new_sim': 'MakeNewSim', 'settings': 'SimMindStatus', 'household_on': 'HouseholdMindOn',
+              'household_off': 'HouseholdMindOff', 'track': 'TrackMinds', 'stop_all': 'StopAllMinds'}
 
 
 def fnv64(text):

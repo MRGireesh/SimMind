@@ -9,6 +9,19 @@ and it works alongside them.
   reactions alone, or carrying on. Claude picks one id from that list from their needs, mood, traits, goal,
   recent choices and what others just did to them; the mod pushes it like a click would. Pickers, cheats, selling,
   deleting and adult interactions are never listed, and romance is never listed for under 18s or family.
+- **Household minds:** `household.py` gives a mind to every young adult, adult and elder of a household and
+  batches everyone who is free into one `/mind/household` call (one object per member with its own choice enum,
+  plus a shared `plan`). Members' choices include their partner's and the little ones' menus (`care=True`), work
+  facts (job, level, hours to the next shift) and the mind steps back during shift hours so the game's
+  go-to-work runs. Try for Baby is let through `mind_plan.usable` only inside `mind_plan.allowing(FAMILY_LIFE)`
+  for two grown-up, non-family partners with romance 30 or more; WooHoo and adult mod interactions stay blocked.
+- **Off screen:** `offscreen.py` counts Sim hours while no grown-up of a mind household is on the lot; every
+  `offscreen_every_hours` it asks `/mind/offscreen` for 1 to 6 typed events with ids only from that message and
+  applies each through the game: relationship score changes, skill points to the next level, `career.promote` or
+  `demote`, a moodlet, the engagement and marriage bits from `RelationshipGlobalTuning`, and
+  `pregnancy_tracker.start_pregnancy`. Each is validated first and logged under LIFE and in the Sim's memory.
+- **Track and cancel:** `track.py` (menu and `simmind.track`) lists every mind Sim with where they are, their
+  goal and life events; minds stop per Sim, per household or all at once (`simmind.stopall`).
 - **Talks change the game:** each answer also carries `friendship`, `romance` (much_worse to much_better) and a
   `feeling`; `feelings.py` adds them to the relationship tracks (romance only for two adults outside a family)
   and gives the Sim a matching conversation moodlet, logged under FEEL.

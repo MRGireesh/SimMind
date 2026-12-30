@@ -21,7 +21,7 @@ MAX_BYTES = 1000000         # a file past this size moves to <name>.old
 CONTEXT = 15                # events kept with each problem
 
 # Kinds of event. The report counts each one.
-KINDS = ('session', 'link', 'talk', 'act', 'feel', 'build', 'sim', 'save', 'check', 'game', 'cost', 'info')
+KINDS = ('session', 'link', 'talk', 'act', 'feel', 'build', 'sim', 'save', 'check', 'game', 'cost', 'info', 'life')
 
 
 class Logbook(object):

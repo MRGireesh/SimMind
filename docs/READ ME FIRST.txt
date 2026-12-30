@@ -1,0 +1,103 @@
+SIM MIND 0.2.0 - Claude inside The Sims 4
+==========================================
+
+Click any Sim and choose "Sim Mind: Talk with Claude". A text box opens. Type what your Sim says, and Claude
+answers as that Sim, in character, using their traits, mood, age, job, home and how they feel about yours.
+
+The talk is live. The moment you press OK, your Sim says the line and turns to chat. The other Sim starts their
+reaction (a hug, a joke, an argument, a flirt and so on, whatever the game allows) as soon as Claude picks it,
+and their words show one sentence at a time while Claude is still writing. The text box then opens again so you
+can answer back. Each Sim remembers your recent talks across saves.
+
+Other menu entries:
+  Give this Sim a personality   write a few lines about who they are ("a jealous ex who still loves her")
+  Furnish around here           ask for a room in words ("a cozy reading corner"); Claude picks furniture
+                                from your own catalog and the mod places it near your Sim
+  Make a new Sim                describe a Sim ("a grumpy retired chef") and they appear next to yours
+  Status and help               shows the link to Claude, today's spending, and two switches
+
+Sim Mind is its own mod. It does not need Overtime and does not change it. You can use both.
+
+
+WHAT IT CAN'T DO
+----------------
+The Sims 4 does not let mods build walls, floors, roofs, rooms, stairs, pools or terrain, or load a blueprint.
+Those are made by the game's build tools, which mods can't reach. So "build a lot" here means furnishing: Claude
+chooses and places furniture and objects on an existing lot. Build the room first, then ask it to furnish.
+
+It also can't reach this Claude chat or the Claude app. It talks to Claude through the Claude API, with your own
+API account (see COST below).
+
+
+WHAT YOU NEED
+-------------
+1. The Sims 4 with script mods turned on (Game Options > Other > Enable Custom Content and Mods, and
+   Script Mods Allowed). Restart the game after turning them on.
+2. Python 3.10 or newer on your PC, from https://www.python.org/downloads/  (tick "Add python.exe to PATH").
+3. A Claude API account at https://platform.claude.com with credit on it. This is separate from a Claude
+   Pro or Max plan and is paid per use. The smallest credit purchase is $5.
+
+
+INSTALL
+-------
+1. Copy the "Mods\SimMind" folder from this zip into Documents\Electronic Arts\The Sims 4\Mods\
+   (keep it no more than one folder deep).
+2. Copy the "SimMind Companion" folder anywhere you like, for example your Desktop.
+3. Install the Claude library once. Open Command Prompt and run:
+       py -m pip install anthropic
+4. Sign in to your Claude API account once. Either:
+       ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+   or start the companion once (step 5), close it, open the settings.json it made next to it, and paste your
+   API key between the quotes of "api_key". Never share that file or put it in a mod folder.
+5. Before you start the game, double-click "start_companion.bat". Leave its black window open while you play.
+   It tells the game where to find it by writing companion_link.json into your Mods\SimMind folder.
+   If it says it can't find the mod, put the full path of your Mods\SimMind folder in "mods_folder" in
+   settings.json, for example  "mods_folder": "D:\\Games\\Sims 4 Mods\\SimMind"
+
+
+COST
+----
+Each answer is one Claude API call, charged to your API account. Prices on 2026-12-30, per million tokens of
+text (check https://platform.claude.com/docs/en/about-claude/pricing for today's):
+  claude-opus-5-6   (the default, best acting)   $4 in, $20 out   about 2 cents an answer,  about 45 cents for 20
+  claude-haiku-5-5  (much cheaper, simpler)      $0.10 in, $0.50 out   well under 1 cent an answer, about 1 cent for 20
+Furnishing and making a Sim cost about the same as one answer.
+
+The companion stops at a daily limit, $1.00 at first. Change "daily_limit_usd" in settings.json. Change "model"
+there to "claude-haiku-5-5" for the cheap option. Every call and its rough cost is written to
+SimMind Companion\logs\companion.txt, and today's total shows in "Status and help".
+
+Claude Opus 5.6 needs your API organization to keep data for 30 days. If your organization uses zero data
+retention, set "model" to "claude-opus-5-5" instead.
+
+
+SWITCHES (in "Status and help", saved in Mods\SimMind\sim_mind_settings.json)
+--------
+  Free furniture   off: furniture costs your household its normal price. on: it's free.
+  Keep talking     on: the text box opens again after each answer, so you can carry on. Cancel to stop.
+
+
+CHEAT CONSOLE (Ctrl+Shift+C)
+-------------
+  simmind.say <words>        say something to the last Sim you talked with
+  simmind.talk               open the text box again for that Sim
+  simmind.furnish <words>    furnish around your active Sim
+  simmind.undo               remove what the last furnish placed, with a refund
+  simmind.newsim <words>     make a new Sim from a description
+  simmind.find <word>        search the furniture list the mod found
+  simmind.forget             clear the last Sim's personality and memory
+  simmind.status             link and spending
+  simmind.report             write the health report now
+
+
+IF SOMETHING GOES WRONG
+-----------------------
+Open Mods\SimMind\logs\. events.txt lists what the mod did, problems.txt lists errors, and report.txt is a short
+health report (also written every time you save). The companion's own log is SimMind Companion\logs\companion.txt.
+Send those files, never settings.json, if you ask for help.
+
+  "The companion app is not running"      start start_companion.bat before or during play
+  "did not accept the game"               close the companion and start it again
+  "Getting the catalog ready"             the first furnish reads your packs once, which takes a minute or two
+
+To remove the mod, delete the Mods\SimMind folder. Your saves are not changed by it.

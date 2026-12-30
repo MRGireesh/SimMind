@@ -1,0 +1,298 @@
+"""The whole path outside the game: the mod's link -> the companion app -> a fake Claude API on this machine.
+
+Nothing here reaches the real Claude API or spends money. The fake API answers like the real one, records every
+request, and lets the test check what the companion sends (the conversation must only ever grow at the end).
+Needs the anthropic library for the companion part; the link part alone runs on Python 3.7 too.
+"""
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', 'src'))
+sys.path.insert(0, os.path.join(HERE, '..', 'companion'))
+
+from sim_mind import link  # noqa: E402
+
+HAS_SDK = importlib.util.find_spec('anthropic') is not None and sys.version_info >= (3, 9)
+REQUESTS = []
+ANSWERS = []
+STREAMED = []
+
+
+class FakeClaude(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        REQUESTS.append({'path': self.path, 'body': body, 'beta': self.headers.get('anthropic-beta', '')})
+        answer, stop = ANSWERS.pop(0) if ANSWERS else ({'action': 'hug', 'say': 'Hello!'}, 'end_turn')
+        if body.get('stream'):
+            return self._stream(body, answer, stop)
+        reply = {'id': 'msg_{}'.format(len(REQUESTS)), 'type': 'message', 'role': 'assistant',
+                 'model': body['model'], 'stop_reason': stop, 'stop_sequence': None,
+                 'content': [{'type': 'thinking', 'thinking': '', 'signature': 'sig{}'.format(len(REQUESTS))},
+                             {'type': 'text', 'text': json.dumps(answer)}],
+                 'usage': {'input_tokens': 2500, 'output_tokens': 600, 'cache_read_input_tokens': 0,
+                           'cache_creation_input_tokens': 0}}
+        data = json.dumps(reply).encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+    def _stream(self, body, answer, stop):
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream')
+        self.end_headers()
+        n = len(REQUESTS)
+
+        def send(kind, data):
+            self.wfile.write('event: {}\ndata: {}\n\n'.format(kind, json.dumps(data)).encode())
+            self.wfile.flush()
+        send('message_start', {'type': 'message_start', 'message': {
+            'id': 'msg_{}'.format(n), 'type': 'message', 'role': 'assistant', 'model': body['model'], 'content': [],
+            'stop_reason': None, 'stop_sequence': None,
+            'usage': {'input_tokens': 2500, 'output_tokens': 1, 'cache_read_input_tokens': 0,
+                      'cache_creation_input_tokens': 0}}})
+        send('content_block_start', {'type': 'content_block_start', 'index': 0,
+                                     'content_block': {'type': 'thinking', 'thinking': '', 'signature': ''}})
+        send('content_block_delta', {'type': 'content_block_delta', 'index': 0,
+                                     'delta': {'type': 'signature_delta', 'signature': 'sig{}'.format(n)}})
+        send('content_block_stop', {'type': 'content_block_stop', 'index': 0})
+        send('content_block_start', {'type': 'content_block_start', 'index': 1,
+                                     'content_block': {'type': 'text', 'text': ''}})
+        text = json.dumps(answer)
+        for i in range(0, len(text), 3):            # tiny pieces, cutting through escapes and words
+            send('content_block_delta', {'type': 'content_block_delta', 'index': 1,
+                                         'delta': {'type': 'text_delta', 'text': text[i:i + 3]}})
+            STREAMED.append(time.time())
+        send('content_block_stop', {'type': 'content_block_stop', 'index': 1})
+        send('message_delta', {'type': 'message_delta', 'delta': {'stop_reason': stop, 'stop_sequence': None},
+                               'usage': {'output_tokens': 600}})
+        send('message_stop', {'type': 'message_stop'})
+
+
+def serve(handler):
+    server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def wait(the_link, box, seconds=20):
+    end = time.time() + seconds
+    while not box and time.time() < end:
+        the_link.pump()
+        time.sleep(0.02)
+    return box[0] if box else None
+
+
+class LinkAlone(unittest.TestCase):
+
+    def test_no_link_file_and_nobody_listening(self):
+        with tempfile.TemporaryDirectory() as folder:
+            the_link = link.Link(folder)
+            self.assertEqual(the_link.call('/chat', {}), (None, link.NO_LINK))
+            with open(os.path.join(folder, link.LINK_FILE), 'w') as f:
+                json.dump({'port': 1, 'token': 't'}, f)       # nothing listens on port 1
+            self.assertEqual(the_link.call('/chat', {})[1], link.NOT_RUNNING)
+
+    def test_pump_runs_callbacks_on_the_calling_thread(self):
+        class Echo(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers['Content-Length']))
+                ok = self.headers.get('X-SimMind-Token') == 'secret'
+                self.send_response(200 if ok else 401)
+                self.end_headers()
+                self.wfile.write(body if ok else b'{}')
+        server = serve(Echo)
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                with open(os.path.join(folder, link.LINK_FILE), 'w') as f:
+                    json.dump({'port': server.server_address[1], 'token': 'secret'}, f)
+                the_link = link.Link(folder)
+                box = []
+                the_link.send('/chat', {'hello': 1}, lambda reply, error: box.append(
+                    (reply, error, threading.current_thread() is threading.main_thread())))
+                self.assertEqual(wait(the_link, box), ({'hello': 1}, None, True))
+                with open(os.path.join(folder, link.LINK_FILE), 'w') as f:
+                    json.dump({'port': server.server_address[1], 'token': 'wrong'}, f)
+                self.assertEqual(the_link.call('/chat', {}), (None, link.WRONG_TOKEN))
+        finally:
+            server.shutdown()
+
+
+@unittest.skipUnless(HAS_SDK, 'needs the anthropic library and Python 3.9+')
+class Companion(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        import anthropic
+        import simmind_companion as companion
+        cls.companion = companion
+        cls.temp = tempfile.TemporaryDirectory()
+        companion.USAGE_FILE = companion.Path(cls.temp.name) / 'usage.json'
+        companion.LOG_FOLDER = companion.Path(cls.temp.name) / 'logs'
+        cls.claude = serve(FakeClaude)
+        companion._client = anthropic.Anthropic(api_key='test-key', max_retries=0,
+                                                base_url='http://127.0.0.1:{}'.format(cls.claude.server_address[1]))
+        companion._settings = dict(companion.DEFAULT_SETTINGS)
+        companion.Handler.token = 'tok'
+        cls.server = serve(companion.Handler)
+        with open(os.path.join(cls.temp.name, link.LINK_FILE), 'w') as f:
+            json.dump({'port': cls.server.server_address[1], 'token': 'tok'}, f)
+        cls.link = link.Link(cls.temp.name)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.claude.shutdown()
+        cls.temp.cleanup()
+
+    def setUp(self):
+        del REQUESTS[:]
+        del ANSWERS[:]
+        self.companion._conversations.clear()
+        self.companion._settings.update(daily_limit_usd=1.0, model='claude-opus-5-6')
+        if self.companion.USAGE_FILE.exists():
+            self.companion.USAGE_FILE.unlink()
+
+    def ask(self, path, payload):
+        box = []
+        self.link.send(path, payload, lambda reply, error: box.append((reply, error)))
+        return wait(self.link, box)
+
+    def chat_payload(self, text):
+        return {'sim': {'id': '42', 'name': 'Bea Bun', 'first_name': 'Bea', 'traits': ['Romantic'], 'mood': 'Happy',
+                        'with_them': {'friendship': 40}},
+                'speaker': {'id': '7', 'name': 'Max Bun', 'first_name': 'Max'}, 'text': text,
+                'persona': 'A shy baker.', 'memory': ['Max: hi', 'Bea: hello'], 'actions': ['none', 'hug', 'talk']}
+
+    def test_chat_keeps_one_growing_conversation(self):
+        reply, error = self.ask('/chat', self.chat_payload('How was the bakery?'))
+        self.assertIsNone(error)
+        self.assertEqual((reply['say'], reply['action']), ('Hello!', 'hug'))
+        reply, error = self.ask('/chat', self.chat_payload('Want to get dinner?'))
+        self.assertIsNone(error)
+        first, second = REQUESTS[0]['body'], REQUESTS[1]['body']
+        self.assertEqual(first['model'], 'claude-opus-5-6')
+        self.assertEqual(first['output_config']['effort'], 'low')
+        self.assertEqual(first['output_config']['format']['schema']['properties']['action']['enum'],
+                         ['none', 'hug', 'talk'])
+        self.assertEqual(first['fallbacks'], 'default')
+        self.assertIn('server-side-fallback-2026-07-01', REQUESTS[0]['beta'])
+        self.assertNotIn('thinking', first)
+        # Append-only: the second request starts with the whole first one, then Claude's full answer.
+        self.assertEqual(second['messages'][0], first['messages'][0])
+        self.assertEqual(second['messages'][1]['role'], 'assistant')
+        self.assertEqual(second['messages'][1]['content'][0]['signature'], 'sig1')
+        self.assertIn('A shy baker.', first['messages'][0]['content'])
+        self.assertNotIn('A shy baker.', second['messages'][2]['content'])
+        self.assertIn('Want to get dinner?', second['messages'][2]['content'])
+        # 2,500 in and 600 out on Opus 5.6: $0.01 + $0.012
+        self.assertAlmostEqual(self.companion.spent_today(), 0.044, places=4)
+
+    def stream(self, payload):
+        events = []
+        self.link.stream('/chat/stream', payload, lambda event, error: events.append((event, error)))
+        end = time.time() + 20
+        while time.time() < end and not (events and (events[-1][1] or events[-1][0].get('type') in
+                                                       ('done', 'error'))):
+            self.link.pump()
+            time.sleep(0.01)
+        return events
+
+    def test_live_answer_comes_in_pieces(self):
+        ANSWERS.append(({'action': 'hug', 'say': 'Oh, Max! I missed you. Did you \u2014 "really" \\ bake that?'},
+                        'end_turn'))
+        events = self.stream(self.chat_payload('I baked you a pie.'))
+        kinds = [e['type'] for e, _ in events]
+        self.assertEqual(kinds, ['action', 'line', 'line', 'line', 'done'])
+        self.assertEqual(events[0][0]['action'], 'hug')
+        self.assertEqual([e['text'] for e, _ in events if e['type'] == 'line'],
+                         ['Oh, Max!', 'I missed you.', 'Did you \u2014 "really" \\ bake that?'])
+        self.assertEqual(events[-1][0]['say'], 'Oh, Max! I missed you. Did you \u2014 "really" \\ bake that?')
+        self.assertTrue(REQUESTS[0]['body']['stream'])
+        self.assertEqual(REQUESTS[0]['body']['output_config']['format']['schema']['required'], ['action', 'say'])
+        # the conversation keeps the streamed answer whole, signature included
+        kept = self.companion._conversations['42'][-1]['content']
+        self.assertEqual([b.type for b in kept], ['thinking', 'text'])
+        self.assertEqual(kept[0].signature, 'sig1')
+        self.assertGreater(self.companion.spent_today(), 0)
+
+    def test_live_answer_errors_reach_the_game(self):
+        ANSWERS.append(({'action': 'none', 'say': ''}, 'refusal'))
+        events = self.stream(self.chat_payload('Hi'))
+        self.assertEqual(events[-1][0]['type'], 'error')
+        self.assertIn('would not play', events[-1][0]['error'])
+        self.companion._settings['daily_limit_usd'] = 0.0001
+        self.companion.add_spending(1)
+        events = self.stream(self.chat_payload('Hi'))
+        self.assertIn('spending limit', events[-1][0]['error'])
+
+    def test_haiku_has_no_server_fallback(self):
+        self.companion._settings['model'] = 'claude-haiku-5-5'
+        self.ask('/chat', self.chat_payload('Hi'))
+        self.assertNotIn('fallbacks', REQUESTS[0]['body'])
+
+    def test_refusal_and_cut_off_answers_become_messages(self):
+        ANSWERS.append(({'say': '', 'action': 'none'}, 'refusal'))
+        reply, error = self.ask('/chat', self.chat_payload('Hi'))
+        self.assertIn('would not play', reply['error'])
+        self.assertNotIn('42', self.companion._conversations)      # nothing kept from a refused turn
+        ANSWERS.append(({'say': 'x', 'action': 'none'}, 'schema_enforcement_failed'))
+        reply, _ = self.ask('/chat', self.chat_payload('Hi'))
+        self.assertEqual(reply['say'], 'Hello!')                    # tried once more and got an answer
+        self.assertEqual(len(REQUESTS), 3)
+
+    def test_daily_limit(self):
+        self.companion._settings['daily_limit_usd'] = 0.01
+        self.ask('/chat', self.chat_payload('Hi'))
+        reply, _ = self.ask('/chat', self.chat_payload('Hi again'))
+        self.assertIn('spending limit', reply['error'])
+        self.assertEqual(len(REQUESTS), 1)
+
+    def test_furnish_and_new_sim(self):
+        ANSWERS.append(({'say': 'A reading nook.', 'items': [{'kind': 'sofa', 'x': 1, 'z': 2, 'rotation': 90}]},
+                        'end_turn'))
+        reply, error = self.ask('/furnish', {'text': 'reading nook', 'kinds': ['sofa', 'rug'], 'funds': 5000,
+                                             'free': False})
+        self.assertIsNone(error)
+        self.assertEqual(reply['items'][0]['kind'], 'sofa')
+        schema = REQUESTS[0]['body']['output_config']['format']['schema']
+        self.assertEqual(schema['properties']['items']['items']['properties']['kind']['enum'], ['sofa', 'rug'])
+        ANSWERS.append(({'first_name': 'Gus', 'last_name': 'Grill', 'age': 'ELDER', 'gender': 'MALE',
+                         'traits': ['Grumpy'], 'persona': 'Retired chef.'}, 'end_turn'))
+        reply, error = self.ask('/newsim', {'text': 'grumpy chef', 'traits': ['Grumpy', 'Foodie']})
+        self.assertEqual(reply['first_name'], 'Gus')
+
+    def test_health_and_wrong_token(self):
+        reply, error = self.link.call('/health', None)
+        self.assertTrue(reply['ok'])
+        self.assertEqual(reply['model'], 'claude-opus-5-6')
+        bad = link.Link(self.temp.name)
+        bad.read_link = lambda: (self.server.server_address[1], 'nope')
+        self.assertEqual(bad.call('/chat', {}), (None, link.WRONG_TOKEN))
+
+    def test_key_is_never_logged(self):
+        self.ask('/chat', self.chat_payload('Hi'))
+        text = (self.companion.LOG_FOLDER / 'companion.txt').read_text(encoding='utf-8')
+        self.assertNotIn('test-key', text)
+        self.assertNotIn('tok"', text)
+        self.assertIn('about $', text)
+
+
+if __name__ == '__main__':
+    unittest.main()

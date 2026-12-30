@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+dist/
+logs/
+settings.json
+usage.json
+companion_link.json
+sim_mind_settings.json
+sim_mind_memory.json
+catalog_cache.json

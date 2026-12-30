@@ -1,0 +1,95 @@
+"""The Sim Mind entries in the menu when you click a Sim."""
+import services
+import sims4.resources
+from event_testing.results import TestResult
+from interactions.base.immediate_interaction import ImmediateSuperInteraction
+from sims4.localization import LocalizationHelperTuning
+from sims4.utils import flexmethod
+
+from sim_mind import acting, facts, game
+
+PREFIX = 'Sim Mind: '
+
+
+class _Entry(ImmediateSuperInteraction):
+    KEY = None
+
+    @flexmethod
+    def _get_name(cls, inst, *_, **__):
+        return LocalizationHelperTuning.get_raw_text(PREFIX + acting.MENU[cls.KEY])
+
+    @flexmethod
+    def get_name(cls, inst, *_, **__):
+        return LocalizationHelperTuning.get_raw_text(PREFIX + acting.MENU[cls.KEY])
+
+    @classmethod
+    def _test(cls, target, context, **kwargs):
+        if target is None or not getattr(target, 'is_sim', False):
+            return TestResult(False, 'Only on Sims.')
+        if acting.MENU_ON[cls.KEY] == 'own' and not target.sim_info.is_selectable:
+            return TestResult(False, 'Only on your own Sims.')
+        if acting.MENU_ON[cls.KEY] == 'any' and not facts.can_talk(target.sim_info):
+            return TestResult(False, 'Only Sims who can talk.')
+        return TestResult.TRUE
+
+    def _run_interaction_gen(self, timeline):
+        _run(self.KEY, self.target.sim_info, self.sim.sim_info if self.sim is not None else None)
+        return True
+        yield  # the game expects a generator
+
+
+@game.guarded
+def _run(key, target, actor):
+    from sim_mind import furnish, help_window, newsim, talk
+    if key == 'talk':
+        talk.start(target, actor)
+    elif key == 'persona':
+        talk.set_persona(target)
+    elif key == 'furnish':
+        furnish.start(target)
+    elif key == 'new_sim':
+        newsim.start(target)
+    elif key == 'settings':
+        help_window.show()
+
+
+class TalkWithClaude(_Entry):
+    KEY = 'talk'
+
+
+class GivePersonality(_Entry):
+    KEY = 'persona'
+
+
+class FurnishHere(_Entry):
+    KEY = 'furnish'
+
+
+class MakeNewSim(_Entry):
+    KEY = 'new_sim'
+
+
+class SimMindStatus(_Entry):
+    KEY = 'settings'
+
+
+@game.guarded
+def add_to_sims(manager):
+    """Adds the entries to the Sim object, next to whatever other mods added."""
+    entries = [game.affordance(acting.entry_id(key)) for key in acting.MENU]
+    if None in entries:
+        game.warn('game', 'the menu entries are missing: is SimMind.package installed next to SimMind.ts4script?')
+        return
+    key = sims4.resources.get_resource_key(acting.SIM_OBJECT, sims4.resources.Types.OBJECT)
+    sim_class = manager.types.get(key)
+    if sim_class is None:
+        game.warn('game', 'the Sim object was not found')
+        return
+    current = tuple(sim_class._super_affordances)
+    new = tuple(e for e in entries if e not in current)
+    if new:
+        sim_class._super_affordances = current + new
+        game.log('version {} loaded, {} menu entries added'.format(game.VERSION, len(new)), 'session')
+
+
+services.get_instance_manager(sims4.resources.Types.OBJECT).add_on_load_complete(add_to_sims)

@@ -38,6 +38,12 @@ def _wrap_tick(original):
 if not getattr(game_services.on_tick, 'sim_mind', False):
     game_services.on_tick = _wrap_tick(game_services.on_tick)
 
+try:
+    from sim_mind import reactions
+    reactions.install()
+except Exception:
+    logbook.error('reaction hooks')
+
 
 def _start_alarm():
     """A second heartbeat in real seconds, in case the game ever calls its tick another way."""

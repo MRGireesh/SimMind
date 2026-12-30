@@ -9,9 +9,21 @@ and it works alongside them.
   reactions alone, or carrying on. Claude picks one id from that list from their needs, mood, traits, goal,
   recent choices and what others just did to them; the mod pushes it like a click would. Pickers, cheats, selling,
   deleting and adult interactions are never listed, and romance is never listed for under 18s or family.
+- **Talks change the game:** each answer also carries `friendship`, `romance` (much_worse to much_better) and a
+  `feeling`; `feelings.py` adds them to the relationship tracks (romance only for two adults outside a family)
+  and gives the Sim a matching conversation moodlet, logged under FEEL.
+- **Reactions on their own:** `reactions.py` listens to interactions starting. When a Sim with Sim Mind on (or
+  talked with in the last hour) is the target of something a player clicked or autonomy chose, Claude gets it as
+  an event and the Sim reacts with a social, a line and relationship changes. Sim Mind's own pushes never
+  count, adult mod interactions get a feelings-only, non-explicit reaction and none with children or teens.
 - **Talk with Claude:** click any Sim, type a line, and Claude answers as that Sim (traits, mood, age, career,
   household and relationship are sent along), shown as their speech and acted out with a social the game allows.
-  Romance is never offered for children, teens or family. Memory per Sim survives saves.
+  The Sim also does what they say: each message carries what the Sim can really do right now, read from the
+  game's own pie menus (`choices.py`: their own menu, outfits by category, the Sims nearby, objects near them
+  and near the speaker, with picker submenus expanded into rows the way the pie menu shows them). Claude answers
+  with `do`, up to three ids from that list, which the mod queues in order after the words, through
+  `test_and_execute` like a click; each one is logged as accepted or refused. The prompt forbids promising what
+  is not in `do`. Romance is never offered for children, teens or family. Memory per Sim survives saves.
 - **Furnish around here:** Claude picks furniture kinds and spots; the mod finds real catalog objects of those
   kinds from packs the player owns, checks each spot with the game's own placement test, charges the household
   (or not, with the free switch) and can undo with a refund. Walls, floors, roofs, rooms and terrain can't be made
@@ -37,7 +49,7 @@ own tick, so the game never waits on the network.
 
 Talking is live: the companion streams Claude's answer and sends the game one JSON line per event (`action` as soon
 as it is chosen, then each finished sentence, then `done`), so the Sim starts acting and speaking while the rest
-is still being written. The answer's schema lists `action` before `say` for that reason.
+is still being written. The answer's schema lists `action` and `do` before `say` for that reason.
 
 API credentials: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`,
 or `"api_key"` in the companion's own `settings.json` (never in the repository). The companion keeps a daily

@@ -60,7 +60,7 @@ USAGE_FILE = HERE / 'usage.json'
 LOG_FOLDER = DATA / 'logs'
 LINK_FILE = 'companion_link.json'
 WORK_FOLDER = DATA / 'claude_code_work'   # an empty folder, so Claude Code loads no project files
-VERSION = '0.3.3'
+VERSION = '0.4.0'
 
 DEFAULT_SETTINGS = {
     # "auto": your Claude plan through Claude Code if it is installed and no API key is set, else the API.
@@ -87,6 +87,12 @@ PRICES = {
     'claude-haiku-5-5': (0.10, 0.50, 0.01),
 }
 NO_SERVER_FALLBACK = ('claude-haiku-',)
+ADULT_REACTION = ('This was an intimate move from another mod. React with your feelings only: whether you '
+                  'welcome it or not, and how it makes you feel. Keep your line short and non-sexual, and never '
+                  'describe or name sexual acts or body parts. If it is unwanted, say no clearly and show it.')
+CHANGES = ['much_worse', 'worse', 'same', 'better', 'much_better']
+FEELINGS = ['fine', 'happy', 'confident', 'energized', 'flirty', 'focused', 'inspired', 'playful', 'sad', 'angry',
+            'tense', 'embarrassed', 'uncomfortable', 'bored']
 MAX_CONVERSATION = 40       # messages kept per Sim before a fresh start from the mod's memory lines
 
 CHAT_SYSTEM = """You are playing a character in a game of The Sims 4. You are the Sim described in each message: \
@@ -100,9 +106,31 @@ the way people do. Use contractions and the Sim's own way of speaking. Never sou
 Keep every line short, the way people talk: one to three sentences, under 60 words. No stage directions, no \
 asterisks, no emoji. Use everyday words that fit the Sim's age.
 
-First pick one action from the list you are given that fits what your Sim does as they speak; it starts \
-playing while you talk. Choose "none" when \
-nothing fits. A romantic action only fits when the relationship already has romance in it or the moment clearly \
+You have a body in the game, and you really act. Answer in this order:
+1. "action": one gesture from the list you are given that fits what your Sim does as they speak; it starts \
+playing while you talk, and it is a real social in the game, so it moves the relationship and mood the game's \
+own way. React the way this Sim really would: laugh at a good joke, hug when moved, argue when insulted, flirt \
+back only when your Sim is into it. Choose "none" only when your Sim would just stand there.
+2. "do": the things you really do now, picked by id from the list of what you can do right now, in the order you \
+do them, at most three. You start them as soon as you finish speaking. When the moment calls for doing \
+something, such as changing clothes before going out, cooking, going to bed, sitting down, using something \
+nearby or going home, put it here. When the player asks you to do something that is on the list and your \
+character would agree, do it. Plans often take a few steps: to join someone for a drink, get the drink, then \
+take the seat near them; each choice says how far it is from you and from the person you talk to, so pick the \
+one near them when you go to join them. Leave "do" empty when you only talk.
+3. "say": your words.
+4. After your words, how this exchange leaves things, the way the game would count it: "friendship" and \
+"romance" between you and the person talking (much_worse, worse, same, better or much_better; a nice chat is \
+better, a real bonding moment or a big kindness much better, a rude remark worse, an insult or betrayal \
+much_worse; romance only moves when there is flirting or love in it, and stays "same" with children, teens and \
+family), and "feeling", the emotion you are left with (fine when nothing much changed). The game applies these \
+to the relationship bars and your mood, so make them honest to your traits, your mood and the history between \
+you: a hot-headed Sim gets angry faster, a romantic one warms to flirting, a stranger doesn't become a best \
+friend in one line.
+
+Never say you are doing or about to do something unless its id is in "do". If it is not on the list you can't \
+do it right now: say so in character, or say you'll do it later, but don't pretend. Your character may still say \
+no, the way a real person might. A romantic action only fits when the relationship already has romance in it or the moment clearly \
 calls for it; the game refuses actions the relationship is not ready for, so a plain chat is often better.
 
 Keep it suitable for a teen-rated game: no explicit sexual content, no graphic violence, no real-world hate. \
@@ -673,8 +701,20 @@ def chat(body, emit=None):
     key = str(sim.get('id') or sim.get('name'))
     who = speaker.get('first_name') or 'The player'
     # The action comes first, so it can start playing while the words are still being written.
-    schema = {'type': 'object', 'additionalProperties': False, 'required': ['action', 'say'],
-              'properties': {'action': {'type': 'string', 'enum': actions}, 'say': {'type': 'string'}}}
+    can_do = [c for c in body.get('choices') or [] if isinstance(c, dict) and isinstance(c.get('id'), str)]
+    ids = [c['id'] for c in can_do]
+    # The action comes first, so it can start playing while the words are still being written; then what the
+    # Sim really does, so the words can only promise what is done.
+    properties = {'action': {'type': 'string', 'enum': actions}}
+    if ids:
+        properties['do'] = {'type': 'array', 'items': {'type': 'string', 'enum': ids}}
+    properties['say'] = {'type': 'string'}
+    # After the words, so they never wait on these: what the talk changes in the game.
+    properties['friendship'] = {'type': 'string', 'enum': CHANGES}
+    properties['romance'] = {'type': 'string', 'enum': CHANGES}
+    properties['feeling'] = {'type': 'string', 'enum': FEELINGS}
+    schema = {'type': 'object', 'additionalProperties': False, 'required': list(properties),
+              'properties': properties}
     with _lock:
         history = _conversations.get(key)
         fresh = history is None or len(history) >= MAX_CONVERSATION
@@ -687,8 +727,25 @@ def chat(body, emit=None):
         if body.get('memory'):
             parts.append('Your recent talks, oldest first:\n' + '\n'.join(str(m) for m in body['memory']))
     parts.append(_facts_text(sim, speaker))
-    parts.append('Actions you can play now: ' + ', '.join(actions))
-    parts.append('{} says to you: "{}"'.format(who, body.get('text', '')))
+    parts.append('Gestures you can play as you talk ("action"): ' + ', '.join(actions))
+    if ids:
+        parts.append('What you can really do right now ("do", id: what; the ids are new each time):\n' +
+                     '\n'.join('{}: {}'.format(c['id'], c.get('what', '')) for c in can_do))
+    elif sim.get('not_here'):
+        parts.append('You are not on the same lot right now, so you can only talk; "do" is not available.')
+    else:
+        parts.append('There is nothing you can do right now besides talking.')
+    event = body.get('event') if isinstance(body.get('event'), dict) else None
+    if event is None:
+        parts.append('{} says to you: "{}"'.format(who, body.get('text', '')))
+    else:
+        parts.append('{} just did this to you, without saying a word: {}. Nobody told you how to take it. React '
+                     'the way you really would, from your traits, your mood and what is between the two of you: '
+                     'enjoy it, laugh, play along, pull away, push back or get upset. Your "action" is your '
+                     'reaction, "say" is what you say or blurt out in the moment, and "friendship", "romance" and '
+                     '"feeling" follow from how it landed.'.format(who, body.get('text', '')))
+        if event.get('adult'):
+            parts.append(ADULT_REACTION)
     messages = history + [{'role': 'user', 'content': '\n\n'.join(parts)}]
     reader = SayStream(actions) if emit else None
     on_text = (lambda piece: [emit(event) for event in reader.feed(piece)]) if emit else None
@@ -697,12 +754,19 @@ def chat(body, emit=None):
     with _lock:
         _conversations[key] = messages + [{'role': 'assistant', 'content': content}]
     say, action = answer.get('say', ''), answer.get('action', 'none')
+    did = list(dict.fromkeys(d for d in answer.get('do') or [] if d in ids))[:3]
     if emit:
         if reader.action is None:
             emit({'type': 'action', 'action': action})
         for event in reader.leftover() if reader.said else [{'type': 'line', 'text': say}]:
             emit(event)
-    return {'say': say, 'action': action, 'cost': 'about ${:.4f}'.format(spent)}
+    if did:
+        log('{} does: {}'.format(sim.get('name', '?'), ', '.join(
+            next((c.get('what', d) for c in can_do if c['id'] == d), d) for d in did)))
+    changes = {key: answer.get(key) for key in ('friendship', 'romance') if answer.get(key) in CHANGES}
+    feeling = answer.get('feeling') if answer.get('feeling') in FEELINGS else 'fine'
+    return dict({'say': say, 'action': action, 'do': did, 'feeling': feeling,
+                 'cost': 'about ${:.4f}'.format(spent)}, **changes)
 
 
 def furnish(body):

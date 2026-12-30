@@ -27,7 +27,7 @@ def words(name):
     """fridge_GrabSnack -> grab snack. Tuning names to plain words."""
     text = re.sub(r'([a-z0-9])([A-Z])', r'\1 \2', str(name or ''))
     text = re.sub(r'[_\-:.]+', ' ', text)
-    text = re.sub(r'\b(si|super interaction|interaction|mixer|object|obj|base|generic|social|sim|sims)\b', ' ',
+    text = re.sub(r'\b(si|super interaction|interaction|mixer|object|obj|base|generic|social|sim|sims|picker|recipe|proxy)\b', ' ',
                   text, flags=re.I)
     return ' '.join(text.lower().split())
 
@@ -82,3 +82,48 @@ def clean_mind(reply, choice_ids):
         return None, '', '', '', 'Claude chose something the game did not offer.'
     return (choice, _text(reply.get('thought'), MAX_THOUGHT), _text(reply.get('say'), 300),
             _text(reply.get('goal'), 300), None)
+
+
+# ---- what a talking Sim does along with their words ------------------------------------------
+
+MAX_DO = 3
+# The game's outfit categories a Sim can change into, as the game names them, with plain words for each.
+OUTFITS = (('EVERYDAY', 'everyday clothes'), ('FORMAL', 'formal clothes'), ('ATHLETIC', 'workout clothes'),
+           ('SLEEP', 'sleepwear'), ('PARTY', 'party clothes'), ('SWIMWEAR', 'swimwear'),
+           ('HOTWEATHER', 'hot weather clothes'), ('COLDWEATHER', 'cold weather clothes'))
+# Self interactions that are about clothes are offered once, through the outfit choices, not again by name.
+CLOTHES_WORDS = ('outfit', 'clothes', 'clothing', 'dress', 'swimsuit', 'spin')
+
+
+ROMANCE_WORDS = ('romance', 'romantic', 'flirt', 'kiss', 'woohoo', 'date', 'propose', 'marry', 'engage',
+                 'make out', 'makeout', 'cuddle', 'seduc', 'love', 'smooch', 'slow dance', 'lovey')
+
+
+def romantic(text):
+    low = str(text or '').lower().replace('_', ' ')
+    return any(word in low for word in ROMANCE_WORDS)
+
+
+def outfit_words(category):
+    return dict(OUTFITS).get(str(category or '').upper(), '')
+
+
+def about_clothes(name):
+    low = str(name or '').lower()
+    return any(word in low for word in CLOTHES_WORDS)
+
+
+def clean_do(reply, choice_ids):
+    """The ids of what the Sim does, in order: only ids the game offered, each once, at most MAX_DO."""
+    if not isinstance(reply, dict):
+        return []
+    wanted = reply.get('do')
+    if not isinstance(wanted, (list, tuple)):
+        return []
+    out = []
+    for item in wanted:
+        if isinstance(item, str) and item in choice_ids and item not in out and item != 'wait':
+            out.append(item)
+        if len(out) >= MAX_DO:
+            break
+    return out

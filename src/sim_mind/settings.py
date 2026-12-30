@@ -12,6 +12,8 @@ DEFAULTS = {
     'mind_sims': [],                # ids of the Sims whose mind Claude runs (switch it from the Sim's menu)
     'mind_every_seconds': 90,       # the shortest real time between two choices for one Sim
     'mind_show_thoughts': True,     # true: a small card shows what the Sim is thinking when they choose
+    'react_on_their_own': True,     # true: Sims Claude plays react by themselves when someone does something to them
+    'react_every_seconds': 30,      # the shortest real time between two reactions of one Sim
 }
 PATH = [None]
 _cache = {}
@@ -70,6 +72,17 @@ def set_mind(sim_id, on):
     if on:
         ids.append(str(sim_id))
     set_value('mind_sims', ids)
+
+
+def react_on_their_own():
+    return bool(get('react_on_their_own'))
+
+
+def react_every_seconds():
+    try:
+        return max(10, int(get('react_every_seconds')))
+    except (TypeError, ValueError):
+        return 30
 
 
 def mind_every_seconds():

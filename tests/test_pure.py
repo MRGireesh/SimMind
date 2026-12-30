@@ -122,6 +122,35 @@ class Mind(unittest.TestCase):
             self.assertEqual(again.goal('7'), 'Learn guitar')
 
 
+class TalkDoes(unittest.TestCase):
+    def test_clean_do_keeps_only_offered_ids_in_order(self):
+        ids = {'c0', 'o1', 'y2', 'wait'}
+        self.assertEqual(mind_plan.clean_do({'do': ['o1', 'c0', 'o1', 'zz', 'wait', 'y2', 'c0']}, ids),
+                         ['o1', 'c0', 'y2'])
+        self.assertEqual(mind_plan.clean_do({'do': 'c0'}, ids), [])
+        self.assertEqual(mind_plan.clean_do(None, ids), [])
+        self.assertEqual(len(mind_plan.clean_do({'do': ['c0', 'o1', 'y2']}, ids)), mind_plan.MAX_DO)
+
+    def test_outfit_words_and_clothes_names(self):
+        self.assertEqual(mind_plan.outfit_words('formal'), 'formal clothes')
+        self.assertEqual(mind_plan.outfit_words('CAREER'), '')
+        self.assertTrue(mind_plan.about_clothes('sim_ChangeOutfit_Everyday'))
+        self.assertFalse(mind_plan.about_clothes('sim_PracticeSpeech'))
+
+    def test_romance_words_and_menu_words(self):
+        self.assertTrue(mind_plan.romantic('With Max: ask on date'))
+        self.assertTrue(mind_plan.romantic('With Max: Romance_KissHand'))
+        self.assertFalse(mind_plan.romantic('With Max: join activity'))
+        self.assertEqual(mind_plan.label('object_bar_Venue', 'bar_MakeDrink_Picker'), 'Bar venue: make drink')
+        self.assertEqual(mind_plan.words('recipe_Drink_WildBerryJuice'), 'drink wild berry juice')
+
+    def test_chat_request_carries_choices(self):
+        request = protocol.chat_request({}, {}, 'hi', '', [], ('none',),
+                                        [{'id': 'c0', 'what': ' change   clothes '}] * 200)
+        self.assertEqual(request['choices'][0], {'id': 'c0', 'what': 'change clothes'})
+        self.assertEqual(len(request['choices']), protocol.MAX_CHOICES)
+
+
 class Catalog(unittest.TestCase):
 
     def rows(self):

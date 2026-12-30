@@ -6,6 +6,7 @@ acts on it, so a broken or odd answer can only ever show as a short message.
 from sim_mind import acting
 
 MAX_SAY = 400
+MAX_CHOICES = 90
 MAX_ITEMS = 12
 MAX_OFFSET = 8.0            # metres from the Sim that a furnishing item may be put
 ROTATIONS = (0, 90, 180, 270)
@@ -29,10 +30,16 @@ def _number(value, low, high, default=0.0):
     return max(low, min(high, number))
 
 
-def chat_request(sim, speaker, text, persona, memory, allowed):
-    """sim and speaker are plain dicts from facts.describe()."""
-    return {'sim': sim, 'speaker': speaker, 'text': _text(text, 1000), 'persona': _text(persona, 1500),
-            'memory': [_text(line, 300) for line in memory][-12:], 'actions': list(allowed)}
+def chat_request(sim, speaker, text, persona, memory, allowed, choices=(), event=None):
+    """sim and speaker are plain dicts from facts.describe(). choices: what the Sim can really do now,
+    [{'id', 'what'}], of which Claude may pick a few to do along with its words. event: {'adult': bool} when
+    text is not words but something the speaker just did to the Sim, so the Sim reacts to it."""
+    body = {'sim': sim, 'speaker': speaker, 'text': _text(text, 1000), 'persona': _text(persona, 1500),
+            'memory': [_text(line, 300) for line in memory][-12:], 'actions': list(allowed),
+            'choices': [{'id': str(c['id']), 'what': _text(c.get('what'), 90)} for c in choices][:MAX_CHOICES]}
+    if event is not None:
+        body['event'] = {'adult': bool(event.get('adult'))}
+    return body
 
 
 def tidy_line(text):

@@ -6,24 +6,12 @@ The player stays in charge: anything you click for the Sim comes first, and Clau
 Sim is done with what it chose last. Claude's choices go through the game's own tests, like any click.
 """
 import services
-from interactions.aop import AffordanceObjectPair
 from interactions.context import InteractionContext
 
-from sim_mind import acting, acting_live, facts, game, logbook, mind_plan, settings, ui
-
-try:
-    from interactions.base.picker_interaction import PickerSuperInteraction
-except Exception:       # an older or newer game: picker interactions are then told apart by name only
-    PickerSuperInteraction = None
-try:
-    from interactions.base.immediate_interaction import ImmediateSuperInteraction
-except Exception:
-    ImmediateSuperInteraction = None
+from sim_mind import choices as offer
+from sim_mind import facts, game, logbook, mind_plan, settings, ui
 
 LOOK_EVERY = 1.0            # Sim minutes between two looks at who needs a choice
-NEAR = 25.0                 # metres: objects and Sims further away are not offered
-MAX_OBJECTS = 60
-SCAN_SECONDS = 0.25         # how long one look at the objects may take, so the game never stutters
 AFTER_SOCIAL = 25           # real seconds a social is given before the next choice
 STUCK = 15 * 60             # real seconds after which a chosen interaction is no longer waited for
 MOTIVE_IDS = {'bladder': 16652, 'energy': 16654, 'fun': 16655, 'hunger': 16656, 'hygiene': 16657, 'social': 16658}
@@ -149,85 +137,6 @@ def _doing(sim):
     return names
 
 
-def _distance(a, b):
-    return _try(lambda: (a.position - b.position).magnitude(), 9999.0)
-
-
-def _offered_by_menu(affordance):
-    if ImmediateSuperInteraction is not None and _try(lambda: issubclass(affordance, ImmediateSuperInteraction)):
-        return False
-    if PickerSuperInteraction is not None and _try(lambda: issubclass(affordance, PickerSuperInteraction)):
-        return False            # these open a window to pick from, which nobody would answer
-    if not _try(lambda: affordance.allow_user_directed, True):
-        return False
-    return mind_plan.usable(affordance.__name__) and 'picker' not in affordance.__name__.lower()
-
-
-def _objects(sim, context, choices, deeds):
-    started = game.real_seconds()
-    near = []
-    for thing in _try(lambda: list(services.object_manager().valid_objects()), []):
-        if _try(lambda: thing.is_sim, True) or not _try(lambda: thing.is_on_active_lot(), True):
-            continue
-        distance = _distance(sim, thing)
-        if distance <= NEAR:
-            near.append((distance, thing))
-    near.sort(key=lambda pair: pair[0])
-    seen = set()
-    for distance, thing in near[:MAX_OBJECTS]:
-        thing_name = _try(lambda: type(thing).__name__, 'object')
-        if not mind_plan.usable(thing_name):
-            continue
-        for affordance in _try(lambda: list(thing.super_affordances(context)), []):
-            if game.real_seconds() - started > SCAN_SECONDS or len(choices) >= mind_plan.MAX_CHOICES - 30:
-                return
-            if not _offered_by_menu(affordance):
-                continue
-            what = mind_plan.label(thing_name, affordance.__name__)
-            if what in seen:
-                continue
-            if not _try(lambda: bool(AffordanceObjectPair(affordance, thing, affordance, None).test(context)), False):
-                continue
-            seen.add(what)
-            key = 'o{}'.format(len(deeds))
-            choices.append({'id': key, 'what': '{} ({} m away)'.format(what, int(distance))})
-            deeds[key] = ('object', affordance, _try(lambda: thing.id), what)
-
-
-def _people(sim, me_info, choices, deeds):
-    people = []
-    nearby = []
-    for other in _try(lambda: list(services.sim_info_manager().instanced_sims_gen()), []):
-        if other is sim or not facts.can_talk(_try(lambda: other.sim_info)):
-            continue
-        distance = _distance(sim, other)
-        if distance <= NEAR:
-            nearby.append((distance, other))
-    nearby.sort(key=lambda pair: pair[0])
-    for distance, other in nearby[:5]:
-        info = other.sim_info
-        together = facts.relationship(me_info, info)
-        person = {'name': '{} {}'.format(info.first_name, info.last_name).strip(), 'age': str(info.age.name),
-                  'metres_away': int(distance), 'mood': facts.describe(info).get('mood', ''), 'with_you': together}
-        people.append(person)
-        family = facts.is_family(me_info, info)
-        for action in mind_plan.social_actions(str(me_info.age.name), str(info.age.name), family):
-            key = 's{}'.format(len(deeds))
-            what = 'With {}: {}'.format(info.first_name, action.replace('_', ' '))
-            choices.append({'id': key, 'what': what})
-            deeds[key] = ('social', action, info.sim_id, what)
-    return people
-
-
-def _alone(choices, deeds):
-    for action in sorted(acting.ALONE):
-        key = 'a{}'.format(len(deeds))
-        choices.append({'id': key, 'what': 'Alone: ' + action})
-        deeds[key] = ('alone', action, None, action)
-    choices.append({'id': 'wait', 'what': 'Carry on with what you are doing for now'})
-    deeds['wait'] = ('wait', None, None, 'to carry on')
-
-
 # ---- choosing ----------------------------------------------------------------------------------
 
 def _think(sim_id):
@@ -241,9 +150,11 @@ def _think(sim_id):
     me_info = sim.sim_info
     context = game.context(sim)
     choices, deeds = [], {}
-    people = _people(sim, me_info, choices, deeds)
-    _objects(sim, context, choices, deeds)
-    _alone(choices, deeds)
+    people = offer.people(sim, me_info, choices, deeds)
+    offer.outfits(sim, context, choices, deeds)
+    offer.yourself(sim, context, choices, deeds)
+    offer.objects(sim, context, choices, deeds)
+    offer.alone(choices, deeds)
     me = facts.describe(me_info)
     me['now'] = facts.place_and_time()
     payload = mind_plan.mind_request(me, _needs(me_info), _doing(sim), people, choices, game.MEMORY.goal(sim_id),
@@ -298,20 +209,20 @@ def _do(sim, sim_id, kind, what, target):
     if kind == 'wait':
         _rest[sim_id] = now + settings.mind_every_seconds()
         return True
-    if kind == 'object':
-        thing = services.object_manager().get(target)
-        if thing is None:
-            return False
-        result = _try(lambda: sim.push_super_affordance(what, thing, game.context(sim)))
-        interaction = getattr(result, 'interaction', None) if result else None
-        if interaction is None:
-            return False
-        _chosen[sim_id] = (interaction, now)
-        return True
-    if kind == 'social':
-        acting_live.play(sim.sim_info.sim_id, target, what)
+    started, how = offer.run(sim, (kind, what, target))
+    if started is None:
+        logbook.event('act', '{}: {}'.format(sim.sim_info.first_name, how))
+        return False
+    if started is True:
         _rest[sim_id] = now + AFTER_SOCIAL
-        return True
-    acting_live.play(sim.sim_info.sim_id, None, what)
-    _rest[sim_id] = now + AFTER_SOCIAL
+    else:
+        _chosen[sim_id] = (started, now)
     return True
+
+
+def busy_with(sim_id, interaction):
+    """Talking made the Sim start this interaction: their mind waits until it is done."""
+    if interaction is True:
+        _rest[str(sim_id)] = game.real_seconds() + AFTER_SOCIAL
+    elif interaction is not None:
+        _chosen[str(sim_id)] = (interaction, game.real_seconds())

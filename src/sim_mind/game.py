@@ -14,7 +14,7 @@ from sim_mind import logbook, settings
 from sim_mind.link import Link
 from sim_mind.memory import Memory
 
-VERSION = '0.3.3'
+VERSION = '0.4.0'
 
 
 class _Owner(object):
@@ -111,9 +111,10 @@ def affordance(tuning_id):
     return tuning(sims4.resources.Types.INTERACTION, tuning_id)
 
 
-def context(actor):
+def context(actor, last=False):
+    """last=True puts the interaction at the end of the Sim's queue, so several run one after another."""
     return InteractionContext(actor, InteractionContext.SOURCE_SCRIPT, Priority.High,
-                              insert_strategy=QueueInsertStrategy.NEXT)
+                              insert_strategy=QueueInsertStrategy.LAST if last else QueueInsertStrategy.NEXT)
 
 
 logbook.BOOK.clock = now_minutes

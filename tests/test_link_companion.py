@@ -249,6 +249,44 @@ class Companion(unittest.TestCase):
         # 2,500 in and 600 out on Opus 5.6: $0.01 + $0.012
         self.assertAlmostEqual(self.companion.spent_today(), 0.044, places=4)
 
+    def test_chat_offers_real_actions_and_returns_the_picked_ones(self):
+        payload = self.chat_payload('Get ready, we are going out.')
+        payload['choices'] = [{'id': 'c0', 'what': 'Yourself: change into your party clothes'},
+                              {'id': 'o1', 'what': 'Mirror: admire self (2 m away)'}]
+        ANSWERS.append(({'action': 'talk', 'do': ['c0', 'zz', 'c0'], 'say': "Give me a minute, I'll change.",
+                         'friendship': 'better', 'romance': 'nonsense', 'feeling': 'playful'}, 'end_turn'))
+        reply, error = self.ask('/chat', payload)
+        self.assertIsNone(error)
+        self.assertEqual(reply['do'], ['c0'])       # unknown ids and repeats are dropped
+        self.assertEqual(reply['friendship'], 'better')
+        self.assertNotIn('romance', reply)          # not one of the allowed changes
+        self.assertEqual(reply['feeling'], 'playful')
+        body = REQUESTS[0]['body']
+        schema = body['output_config']['format']['schema']
+        self.assertEqual(list(schema['properties']), ['action', 'do', 'say', 'friendship', 'romance', 'feeling'])
+        self.assertEqual(schema['properties']['do']['items']['enum'], ['c0', 'o1'])
+        self.assertIn('c0: Yourself: change into your party clothes', body['messages'][0]['content'])
+        self.assertIn('Never say you are doing', body['system'][0]['text'] if isinstance(body['system'], list)
+                      else body['system'])
+
+    def test_a_sim_reacts_to_what_was_done_to_them(self):
+        payload = self.chat_payload('passionate groping')
+        payload['event'] = {'adult': True}
+        reply, error = self.ask('/chat', payload)
+        self.assertIsNone(error)
+        text = REQUESTS[0]['body']['messages'][0]['content']
+        self.assertIn('just did this to you, without saying a word: passionate groping', text)
+        self.assertIn('never describe or name sexual acts', text)
+        self.assertNotIn('says to you', text)
+
+    def test_chat_without_choices_has_no_do(self):
+        reply, error = self.ask('/chat', self.chat_payload('Hi'))
+        self.assertIsNone(error)
+        self.assertEqual(reply['do'], [])
+        self.assertEqual(reply['feeling'], 'fine')
+        schema = REQUESTS[0]['body']['output_config']['format']['schema']
+        self.assertNotIn('do', schema['properties'])
+
     def stream(self, payload):
         events = []
         self.link.stream('/chat/stream', payload, lambda event, error: events.append((event, error)))
@@ -270,7 +308,7 @@ class Companion(unittest.TestCase):
                          ['Oh, Max!', 'I missed you.', 'Did you \u2014 "really" \\ bake that?'])
         self.assertEqual(events[-1][0]['say'], 'Oh, Max! I missed you. Did you \u2014 "really" \\ bake that?')
         self.assertTrue(REQUESTS[0]['body']['stream'])
-        self.assertEqual(REQUESTS[0]['body']['output_config']['format']['schema']['required'], ['action', 'say'])
+        self.assertEqual(REQUESTS[0]['body']['output_config']['format']['schema']['required'][:2], ['action', 'say'])
         # the conversation keeps the streamed answer whole, signature included
         kept = self.companion._conversations['42'][-1]['content']
         self.assertEqual([b.type for b in kept], ['thinking', 'text'])
@@ -416,6 +454,23 @@ class ClaudeCodeBackend(unittest.TestCase):
             self.link.pump()
             time.sleep(0.01)
         return events
+
+    def test_claude_code_gets_the_real_actions_and_passes_back_do(self):
+        payload = Companion.chat_payload(None, 'Join me for a drink?')
+        payload['choices'] = [{'id': 'o3', 'what': 'Bar venue: make drink: wild berry juice (3 m from you)'},
+                              {'id': 'o4', 'what': 'Chair dining: sit (8 m from you, 1 m from Max)'}]
+        os.environ['FAKE_CLAUDE_ANSWER'] = json.dumps({'action': 'talk', 'do': ['o3', 'o4'], 'say': 'Love to.'})
+        events = []
+        self.link.stream('/chat/stream', payload, lambda event, error: events.append((event, error)))
+        end = time.time() + 30
+        while time.time() < end and not (events and events[-1][0] and events[-1][0].get('type') == 'done'):
+            self.link.pump()
+            time.sleep(0.01)
+        self.assertEqual(events[-1][0]['do'], ['o3', 'o4'])
+        run = self.runs()[0]
+        schema = json.loads(run['argv'][run['argv'].index('--json-schema') + 1])
+        self.assertEqual(schema['properties']['do']['items']['enum'], ['o3', 'o4'])
+        self.assertIn('o4: Chair dining: sit (8 m from you, 1 m from Max)', run['prompt'])
 
     def test_live_answer_through_claude_code(self):
         events = self.stream('Hello!')

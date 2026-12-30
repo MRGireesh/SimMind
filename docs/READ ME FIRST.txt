@@ -1,4 +1,4 @@
-SIM MIND 0.3.3 - Claude inside The Sims 4
+SIM MIND 0.4.0 - Claude inside The Sims 4
 ==========================================
 
 Works with your Claude Pro or Max plan, through Claude Code. No API account and no extra payment are needed.
@@ -27,6 +27,32 @@ TALK WITH A SIM
 Click any Sim and choose "Sim Mind: Talk with Claude". Type what your Sim says, and Claude answers as that Sim,
 live: your Sim says the line at once, the other Sim starts their reaction as soon as Claude picks it, and their
 words show one sentence at a time. The text box opens again so you can answer back.
+
+The Sim also really does what they say. With every line you type, the mod reads the game's own menus around
+that Sim, the way a click would show them: their own menu (change into formal, party or sleep clothes, go
+home, and so on), what the game offers with the Sims nearby, and the objects around them and around your Sim,
+submenus included, such as each drink at a bar or each channel on a TV. Claude picks up to three of those that
+fit the moment, in order, and the Sim starts them right after speaking. Ask "join me at the bar for a drink"
+and they can get a drink and take the seat near you; say "get ready, we're going out" and they can change
+first. Claude is told never to promise something that isn't on that list; if it can't be done right then, the
+Sim says so in their own words. If the game refuses one, a small card tells you.
+
+Every talk changes things the way it would in the game. The Sim's gesture is a real social, so the game moves
+the relationship and mood its own way, and Claude also says how the exchange landed: friendship and romance go
+up or down a little or a lot (romance never with children, teens or family), and the Sim gets a moodlet for
+the feeling they are left with. A rude line hurts, a sweet one brings you closer, a stranger doesn't become a
+best friend in one sentence. The logs folder lists every change.
+
+Sims that Claude plays also react by themselves. When another Sim (yours, or one the game moves) hugs them,
+jokes, insults them, flirts, or uses an interaction from another mod on them, Claude hears what was done and
+the Sim reacts with no typing: a feeling, a fitting social, a short line, and the relationship moving to match.
+This works for every Sim with "Let Claude be their mind" on, and for Sims you have talked with in the last hour.
+A Sim reacts at most once every 30 seconds, so your Pro limits last. Intimate interactions from mods like
+WickedWhims get a reaction in feelings only (welcome or not, nothing explicit), and none at all when a child or
+teen is involved. To switch reactions off, set "react_on_their_own" to false in sim_mind_settings.json.
+
+Not possible yet: going to another lot (the game picks that on a map, which a mod can't fill in), apart from
+"go home", and anything that only opens a window to choose from with no submenu.
 
 Other menu entries:
   Give this Sim a personality   write a few lines about who they are ("a jealous ex who still loves her")

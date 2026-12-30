@@ -417,6 +417,21 @@ class ClaudeCodeBackend(unittest.TestCase):
         argv = self.runs()[0]['argv']
         self.assertEqual(argv[argv.index('--model') + 1], 'haiku')
 
+    def test_finds_the_mod_or_says_where_to_copy_it(self):
+        companion = self.companion
+        with tempfile.TemporaryDirectory() as folder:
+            mods = companion.Path(folder) / 'Mods'
+            mods.mkdir()
+            companion._settings['mods_folder'] = str(mods)
+            self.assertEqual(companion.tell_the_game(1, 't'), [])          # nothing to write to, and no crash
+            self.assertIn(str(mods), companion.where_to_copy())
+            (mods / 'SimMind').mkdir()
+            (mods / 'SimMind' / 'SimMind.ts4script').write_bytes(b'x')
+            self.assertEqual(companion.tell_the_game(5, 't'), [mods / 'SimMind'])
+            self.assertEqual(json.loads((mods / 'SimMind' / 'companion_link.json').read_text())['port'], 5)
+            companion._settings['mods_folder'] = str(mods / 'missing')
+            self.assertNotIn(str(mods / 'missing'), [str(r) for r in companion.mods_roots(str(mods / 'missing'))])
+
     def test_furnish_and_status(self):
         os.environ['FAKE_CLAUDE_ANSWER'] = json.dumps({'say': 'Cozy.', 'items': [
             {'kind': 'sofa', 'x': 1, 'z': 1, 'rotation': 0}]})

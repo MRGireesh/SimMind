@@ -34,7 +34,7 @@ USAGE_FILE = HERE / 'usage.json'
 LOG_FOLDER = HERE / 'logs'
 LINK_FILE = 'companion_link.json'
 WORK_FOLDER = HERE / 'claude_code_work'   # an empty folder, so Claude Code loads no project files
-VERSION = '0.3.0'
+VERSION = '0.3.1'
 
 DEFAULT_SETTINGS = {
     # "auto": your Claude plan through Claude Code if it is installed and no API key is set, else the API.
@@ -177,23 +177,98 @@ def add_spending(amount):
         USAGE_FILE.write_text(json.dumps(data, indent=1), encoding='utf-8')
 
 
+def documents_folders():
+    """Where Windows keeps Documents: the folder it is set to (often moved into OneDrive), then the usual places."""
+    found = []
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r'Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders') as key:
+            value, _ = winreg.QueryValueEx(key, 'Personal')
+            found.append(Path(os.path.expandvars(value)))
+    except Exception:       # not Windows, or the setting is missing
+        pass
+    home = Path.home()
+    found += [home / 'OneDrive' / 'Documents', home / 'Documents'] + sorted(home.glob('OneDrive*/Documents'))
+    unique = []
+    for folder in found:
+        if folder not in unique:
+            unique.append(folder)
+    return unique
+
+
+def mods_roots(setting=''):
+    """The Sims 4 Mods folders on this PC that really exist."""
+    roots = [Path(setting)] if setting else []
+    roots += [d / 'Electronic Arts' / 'The Sims 4' / 'Mods' for d in documents_folders()]
+    out = []
+    for root in roots:
+        try:
+            if root.is_dir() and root not in out:
+                out.append(root)
+        except OSError:
+            pass
+    return out
+
+
 def find_mod_folders(setting):
     """Folders that hold SimMind.ts4script, so the game can find this program."""
-    roots = []
-    if setting:
-        roots.append(Path(setting))
-    home = Path.home()
-    for documents in [home / 'Documents', home / 'OneDrive' / 'Documents'] + sorted(home.glob('OneDrive*/Documents')):
-        roots.append(documents / 'Electronic Arts' / 'The Sims 4' / 'Mods')
     found = []
-    for root in roots:
-        if not root.is_dir():
-            continue
-        for script in list(root.glob('SimMind.ts4script')) + list(root.glob('*/SimMind.ts4script')) + \
-                list(root.glob('*/*/SimMind.ts4script')):
-            if script.parent not in found:
-                found.append(script.parent)
+    for root in mods_roots(setting):
+        for pattern in ('SimMind.ts4script', '*/SimMind.ts4script', '*/*/SimMind.ts4script'):
+            try:
+                scripts = list(root.glob(pattern))
+            except OSError:
+                continue
+            for script in scripts:
+                try:
+                    real = script.is_file() and script.parent.is_dir()
+                except OSError:
+                    real = False
+                if real and script.parent not in found:
+                    found.append(script.parent)
     return found
+
+
+def tell_the_game(port, token):
+    """Writes companion_link.json next to every copy of the mod. Returns the folders it wrote to."""
+    told = []
+    for folder in find_mod_folders(_settings.get('mods_folder')):
+        try:
+            (folder / LINK_FILE).write_text(json.dumps({'port': port, 'token': token, 'version': VERSION}),
+                                            encoding='utf-8')
+            told.append(folder)
+        except OSError as problem:
+            log('Could not write {} in {}: {}'.format(LINK_FILE, folder, problem))
+    return told
+
+
+def where_to_copy():
+    roots = mods_roots(_settings.get('mods_folder'))
+    if roots:
+        place = str(roots[0])
+        return ('The mod is not in your Mods folder yet. Copy the "SimMind" folder from the zip\'s "Mods" folder into\n'
+                '    {0}\n'
+                'so that you have  {0}\\SimMind\\SimMind.ts4script  . This window notices it by itself within a '
+                'few seconds, so you can leave it open.'.format(place))
+    return ('No Sims 4 Mods folder was found. Start The Sims 4 once so it makes one, or put the full path of your '
+            'Mods folder in "mods_folder" in settings.json next to this program, then start this again.')
+
+
+def keep_telling(port, token, told):
+    """Writes the link file again whenever a copy of the mod turns up, so the player needs no restart."""
+    def watch():
+        known = set(told)
+        while True:
+            time.sleep(10)
+            try:
+                for folder in tell_the_game(port, token):
+                    if folder not in known:
+                        known.add(folder)
+                        log('Found the mod and told the game where to find this program: ' + str(folder))
+            except Exception:
+                pass
+    threading.Thread(target=watch, name='watch mods', daemon=True).start()
 
 
 # ---- Claude ----------------------------------------------------------------------------------
@@ -766,18 +841,15 @@ def main():
     except OSError:
         server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     port = server.server_address[1]
-    folders = find_mod_folders(_settings.get('mods_folder'))
-    for folder in folders:
-        (folder / LINK_FILE).write_text(json.dumps({'port': port, 'token': token, 'version': VERSION}),
-                                        encoding='utf-8')
+    folders = tell_the_game(port, token)
     log('Sim Mind companion {} is running on this PC (port {}). {}'.format(VERSION, port, status_line()))
     if backend() == 'claude_code':
         log('Using Claude Code at ' + str(claude_code_path()))
     if folders:
         log('Told the game where to find it: ' + ', '.join(str(f) for f in folders))
     else:
-        log('Could not find Mods\\SimMind\\SimMind.ts4script. Put the full path of the folder that holds it in '
-            '"mods_folder" in settings.json, then start this again.')
+        log(where_to_copy())
+    keep_telling(port, token, folders)
     log('Leave this window open while you play. Close it to stop.')
     try:
         server.serve_forever()

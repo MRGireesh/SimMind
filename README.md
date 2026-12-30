@@ -31,7 +31,7 @@ reaches Claude one of two ways (`"backend"` in its `settings.json`, `"auto"` by 
 - **Claude API** (`api`): with the official `anthropic` library and an API account, paid per use.
 
 `auto` uses the API when a key is set and Claude Code otherwise. It writes
-`companion_link.json` (port and a fresh random token) into the mod's folder each time it starts; every request
+`companion_link.json` (port and a fresh random token) into %LOCALAPPDATA%\SimMind (never Documents, which Windows' Controlled folder access can block) each time it starts; every request
 from the game must carry that token. Calls run on a background thread and answers are handed back on the game's
 own tick, so the game never waits on the network.
 

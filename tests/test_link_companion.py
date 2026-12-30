@@ -18,6 +18,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'src'))
 sys.path.insert(0, os.path.join(HERE, '..', 'companion'))
 
+# The shared link folder is an empty temp folder, so a real companion_link.json on this PC is never read.
+SHARED = tempfile.mkdtemp(prefix='simmind_shared_')
+os.environ['SIMMIND_LINK_FOLDER'] = os.path.join(SHARED, 'none_yet')
+
 from sim_mind import link, mind_plan  # noqa: E402
 
 HAS_SDK = importlib.util.find_spec('anthropic') is not None and sys.version_info >= (3, 9)
@@ -417,20 +421,30 @@ class ClaudeCodeBackend(unittest.TestCase):
         argv = self.runs()[0]['argv']
         self.assertEqual(argv[argv.index('--model') + 1], 'haiku')
 
-    def test_finds_the_mod_or_says_where_to_copy_it(self):
+    def test_link_file_goes_outside_documents_and_the_game_reads_it(self):
         companion = self.companion
         with tempfile.TemporaryDirectory() as folder:
+            shared = os.path.join(folder, 'AppData', 'SimMind')
             mods = companion.Path(folder) / 'Mods'
             mods.mkdir()
-            companion._settings['mods_folder'] = str(mods)
-            self.assertEqual(companion.tell_the_game(1, 't'), [])          # nothing to write to, and no crash
-            self.assertIn(str(mods), companion.where_to_copy())
-            (mods / 'SimMind').mkdir()
-            (mods / 'SimMind' / 'SimMind.ts4script').write_bytes(b'x')
-            self.assertEqual(companion.tell_the_game(5, 't'), [mods / 'SimMind'])
-            self.assertEqual(json.loads((mods / 'SimMind' / 'companion_link.json').read_text())['port'], 5)
-            companion._settings['mods_folder'] = str(mods / 'missing')
-            self.assertNotIn(str(mods / 'missing'), [str(r) for r in companion.mods_roots(str(mods / 'missing'))])
+            old = os.environ['SIMMIND_LINK_FOLDER']
+            os.environ['SIMMIND_LINK_FOLDER'] = shared
+            try:
+                companion._settings['mods_folder'] = str(mods)
+                self.assertIn(str(mods), companion.where_to_copy())
+                path = companion.tell_the_game(5, 'secret')
+                self.assertEqual(str(path), os.path.join(shared, 'companion_link.json'))
+                self.assertFalse((mods / 'companion_link.json').exists())      # nothing written near the mod
+                self.assertEqual(link.Link(str(mods)).read_link(), (5, 'secret'))
+                (mods / 'SimMind').mkdir()
+                (mods / 'SimMind' / 'SimMind.ts4script').write_bytes(b'x')
+                self.assertEqual(companion.find_mod_folders(str(mods)), [mods / 'SimMind'])
+                self.assertFalse((mods / 'SimMind' / 'companion_link.json').exists())
+                os.environ['SIMMIND_LINK_FOLDER'] = os.path.join(folder, 'blocked')
+                open(os.path.join(folder, 'blocked'), 'w').close()                # a file where the folder should be
+                self.assertIsNone(companion.tell_the_game(6, 't'))               # logged, no crash
+            finally:
+                os.environ['SIMMIND_LINK_FOLDER'] = old
 
     def test_furnish_and_status(self):
         os.environ['FAKE_CLAUDE_ANSWER'] = json.dumps({'say': 'Cozy.', 'items': [

@@ -29,12 +29,38 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SETTINGS_FILE = HERE / 'settings.json'
+
+
+def shared_folder():
+    """Where companion_link.json goes, and this program's own files when its folder can't be written to.
+    Never Documents or the Desktop: Windows security (Controlled folder access) often blocks programs there."""
+    chosen = os.environ.get('SIMMIND_LINK_FOLDER')
+    if chosen:
+        return Path(chosen)
+    local = os.environ.get('LOCALAPPDATA')
+    if local:
+        return Path(local) / 'SimMind'
+    return Path.home() / '.simmind'
+
+
+def can_write(folder):
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        probe = folder / '.simmind_write_test'
+        probe.write_text('ok', encoding='utf-8')
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
+DATA = HERE if can_write(HERE) else shared_folder()
+SETTINGS_FILE = DATA / 'settings.json'
 USAGE_FILE = HERE / 'usage.json'
-LOG_FOLDER = HERE / 'logs'
+LOG_FOLDER = DATA / 'logs'
 LINK_FILE = 'companion_link.json'
-WORK_FOLDER = HERE / 'claude_code_work'   # an empty folder, so Claude Code loads no project files
-VERSION = '0.3.1'
+WORK_FOLDER = DATA / 'claude_code_work'   # an empty folder, so Claude Code loads no project files
+VERSION = '0.3.2'
 
 DEFAULT_SETTINGS = {
     # "auto": your Claude plan through Claude Code if it is installed and no API key is set, else the API.
@@ -231,16 +257,16 @@ def find_mod_folders(setting):
 
 
 def tell_the_game(port, token):
-    """Writes companion_link.json next to every copy of the mod. Returns the folders it wrote to."""
-    told = []
-    for folder in find_mod_folders(_settings.get('mods_folder')):
-        try:
-            (folder / LINK_FILE).write_text(json.dumps({'port': port, 'token': token, 'version': VERSION}),
-                                            encoding='utf-8')
-            told.append(folder)
-        except OSError as problem:
-            log('Could not write {} in {}: {}'.format(LINK_FILE, folder, problem))
-    return told
+    """Writes companion_link.json to the shared folder outside Documents. Returns that path, or None."""
+    folder = shared_folder()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / LINK_FILE
+        path.write_text(json.dumps({'port': port, 'token': token, 'version': VERSION}), encoding='utf-8')
+        return path
+    except OSError as problem:
+        log('Could not write {} in {}: {}'.format(LINK_FILE, folder, problem))
+        return None
 
 
 def where_to_copy():
@@ -249,23 +275,21 @@ def where_to_copy():
         place = str(roots[0])
         return ('The mod is not in your Mods folder yet. Copy the "SimMind" folder from the zip\'s "Mods" folder into\n'
                 '    {0}\n'
-                'so that you have  {0}\\SimMind\\SimMind.ts4script  . This window notices it by itself within a '
-                'few seconds, so you can leave it open.'.format(place))
-    return ('No Sims 4 Mods folder was found. Start The Sims 4 once so it makes one, or put the full path of your '
-            'Mods folder in "mods_folder" in settings.json next to this program, then start this again.')
+                'so that you have  {0}\\SimMind\\SimMind.ts4script  . You can leave this window open while you '
+                'do.'.format(place))
+    return ('No Sims 4 Mods folder was found. Start The Sims 4 once so it makes one. If your Mods folder is somewhere '
+            'unusual, put its full path in "mods_folder" in settings.json next to this program.')
 
 
-def keep_telling(port, token, told):
-    """Writes the link file again whenever a copy of the mod turns up, so the player needs no restart."""
+def watch_for_mod(found):
+    """Says once when a copy of the mod turns up, so the player knows the copy worked."""
     def watch():
-        known = set(told)
-        while True:
+        while not found:
             time.sleep(10)
             try:
-                for folder in tell_the_game(port, token):
-                    if folder not in known:
-                        known.add(folder)
-                        log('Found the mod and told the game where to find this program: ' + str(folder))
+                found.extend(find_mod_folders(_settings.get('mods_folder')))
+                if found:
+                    log('Found the mod in ' + ', '.join(str(f) for f in found) + '. You can start the game.')
             except Exception:
                 pass
     threading.Thread(target=watch, name='watch mods', daemon=True).start()
@@ -841,15 +865,23 @@ def main():
     except OSError:
         server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     port = server.server_address[1]
-    folders = tell_the_game(port, token)
+    link_path = tell_the_game(port, token)
     log('Sim Mind companion {} is running on this PC (port {}). {}'.format(VERSION, port, status_line()))
     if backend() == 'claude_code':
         log('Using Claude Code at ' + str(claude_code_path()))
+    if DATA != HERE:
+        log('This folder can\'t be written to, so settings.json and the work folder are in ' + str(DATA))
+    if link_path:
+        log('Told the game where to find it, in ' + str(link_path))
+    else:
+        log('The game can\'t find this program until that file can be written. Check that {} is not blocked.'.format(
+            shared_folder()))
+    folders = find_mod_folders(_settings.get('mods_folder'))
     if folders:
-        log('Told the game where to find it: ' + ', '.join(str(f) for f in folders))
+        log('Found the mod in ' + ', '.join(str(f) for f in folders))
     else:
         log(where_to_copy())
-    keep_telling(port, token, folders)
+        watch_for_mod(folders)
     log('Leave this window open while you play. Close it to stop.')
     try:
         server.serve_forever()

@@ -3,8 +3,11 @@
 The game must never wait on the network, so every request runs on a background thread. Its answer waits in a
 queue until the game's own thread picks it up with pump(), and only then does anything touch the game.
 
-The companion app writes companion_link.json into the mod's folder when it starts: the port it listens on and
-a random token. Only programs that can read that file can talk to it, and it only listens on this PC.
+The companion app writes companion_link.json when it starts: the port it listens on and a random token. It
+writes it to %LOCALAPPDATA%\\SimMind, never into Documents, because Windows security (Controlled folder access)
+often stops other programs from writing there. The game only reads it. An older companion's copy in the mod's
+own folder is still read as a fallback. Only programs that can read that file can talk to the companion, and it
+only listens on this PC.
 """
 import http.client
 import json
@@ -14,6 +17,17 @@ import socket
 import threading
 
 LINK_FILE = 'companion_link.json'
+
+
+def shared_folder():
+    """Where the companion leaves companion_link.json: outside Documents, the same rule as in the companion."""
+    chosen = os.environ.get('SIMMIND_LINK_FOLDER')
+    if chosen:
+        return chosen
+    local = os.environ.get('LOCALAPPDATA')
+    if local:
+        return os.path.join(local, 'SimMind')
+    return os.path.join(os.path.expanduser('~'), '.simmind')
 TIMEOUT = 120               # seconds; Claude can take a while to think
 MAX_WAITING = 6
 WORKERS = 3             # answers fetched at once, so a talk never waits behind a Sim's own choice
@@ -130,13 +144,14 @@ class Link(object):
         return None, 'The companion app stopped before the answer was finished. Try again.'
 
     def read_link(self):
-        path = os.path.join(self.folder, LINK_FILE)
-        try:
-            with open(path, encoding='utf-8') as f:
-                data = json.load(f)
-            return int(data['port']), str(data['token'])
-        except (OSError, ValueError, KeyError, TypeError):
-            return None, None
+        for folder in (shared_folder(), self.folder):
+            try:
+                with open(os.path.join(folder, LINK_FILE), encoding='utf-8') as f:
+                    data = json.load(f)
+                return int(data['port']), str(data['token'])
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        return None, None
 
     def call(self, path, payload, on_line=None):
         """(reply dict, None) or (None, a message for the player). Blocking: background thread only.

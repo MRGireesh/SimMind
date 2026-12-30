@@ -1,4 +1,4 @@
-SIM MIND 0.3.1 - Claude inside The Sims 4
+SIM MIND 0.3.2 - Claude inside The Sims 4
 ==========================================
 
 Works with your Claude Pro or Max plan, through Claude Code. No API account and no extra payment are needed.
@@ -66,12 +66,14 @@ INSTALL
    Documents\Electronic Arts\The Sims 4\Mods\  (if your Documents are in OneDrive, that is
    OneDrive\Documents\Electronic Arts\The Sims 4\Mods\). You should end up with
    ...\The Sims 4\Mods\SimMind\SimMind.ts4script . Keep it no more than one folder deep.
-2. Copy the "SimMind Companion" folder anywhere you like, for example your Desktop.
+2. Copy the "SimMind Companion" folder anywhere you like, for example C:\Games or your Downloads folder.
 3. Before you start the game, double-click "start_companion.bat". Leave its black window open while you play.
    It says "uses your Claude plan through Claude Code" when it is ready. It tells the game where to find it by
-   writing companion_link.json into your Mods\SimMind folder.
-   If it says the mod is not in your Mods folder yet, it shows the folder to copy it into, and notices the copy
-   by itself a few seconds later. If your Mods folder is somewhere unusual, put its full path in "mods_folder"
+   writing companion_link.json into %LOCALAPPDATA%\SimMind (that is C:\Users\you\AppData\Local\SimMind).
+   It never writes into Documents, so Windows security's Controlled folder access does not block it. If its own
+   folder can't be written to, it keeps its settings.json in that same AppData folder and says so.
+   If it says the mod is not in your Mods folder yet, it shows the folder to copy it into, and says when it
+   finds the copy. If your Mods folder is somewhere unusual, put its full path in "mods_folder"
    in the settings.json next to it, for example  "mods_folder": "D:\\Games\\The Sims 4\\Mods"
    If it can't find Claude Code, put the full path of claude.exe in "claude_code_path" there, for example
    "claude_code_path": "C:\\Users\\you\\.local\\bin\\claude.exe"

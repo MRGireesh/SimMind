@@ -60,7 +60,7 @@ USAGE_FILE = HERE / 'usage.json'
 LOG_FOLDER = DATA / 'logs'
 LINK_FILE = 'companion_link.json'
 WORK_FOLDER = DATA / 'claude_code_work'   # an empty folder, so Claude Code loads no project files
-VERSION = '0.3.2'
+VERSION = '0.3.3'
 
 DEFAULT_SETTINGS = {
     # "auto": your Claude plan through Claude Code if it is installed and no API key is set, else the API.
@@ -279,6 +279,25 @@ def where_to_copy():
                 'do.'.format(place))
     return ('No Sims 4 Mods folder was found. Start The Sims 4 once so it makes one. If your Mods folder is somewhere '
             'unusual, put its full path in "mods_folder" in settings.json next to this program.')
+
+
+def check_myself(port, token):
+    """Calls this program the same way the game does, so the window shows whether this PC lets it through."""
+    def check():
+        import http.client
+        time.sleep(1)
+        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+        try:
+            connection.request('GET', '/health', headers={'X-SimMind-Token': token, 'X-SimMind-Self-Check': '1'})
+            status = connection.getresponse().status
+            log('Self-check: reached myself at 127.0.0.1 port {} (answer {}), the same way the game does.'.format(
+                port, status))
+        except OSError as problem:
+            log('Self-check failed: could not reach 127.0.0.1 port {}: {!r}. Security software on this PC may be '
+                'blocking local connections.'.format(port, problem))
+        finally:
+            connection.close()
+    threading.Thread(target=check, name='self check', daemon=True).start()
 
 
 def watch_for_mod(found):
@@ -758,6 +777,8 @@ ROUTES = {'/chat': chat, '/furnish': furnish, '/newsim': new_sim, '/mind': mind}
 
 class Handler(BaseHTTPRequestHandler):
     token = ''
+    heard_game = False
+    warned_token = False
 
     def log_message(self, *_):
         pass                # requests are logged by ask_claude, without the token
@@ -773,8 +794,15 @@ class Handler(BaseHTTPRequestHandler):
     def _allowed(self):
         given = self.headers.get('X-SimMind-Token', '')
         if not hmac.compare_digest(given.encode('utf-8'), self.token.encode('utf-8')):
+            if not Handler.warned_token:
+                Handler.warned_token = True
+                log('Something on this PC tried to talk to this program with an old or wrong token. If that was the '
+                    'game, it is reading an old companion_link.json: close this window and start it again.')
             self._reply(401, {'error': 'wrong token'})
             return False
+        if not Handler.heard_game and self.headers.get('X-SimMind-Self-Check') != '1':
+            Handler.heard_game = True
+            log('The game connected ({} {}).'.format(self.command, self.path))
         return True
 
     def do_GET(self):
@@ -882,6 +910,7 @@ def main():
     else:
         log(where_to_copy())
         watch_for_mod(folders)
+    check_myself(port, token)
     log('Leave this window open while you play. Close it to stop.')
     try:
         server.serve_forever()

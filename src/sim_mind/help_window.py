@@ -7,7 +7,8 @@ HELP = ('How to use Sim Mind\n'
         '- "Give this Sim a personality" tells Claude who they are.\n'
         '- Click your own Sim: "Furnish around here" or "Make a new Sim".\n'
         'Cheat console (Ctrl+Shift+C): simmind.say <text> talks to the Sim your Sim last talked with, '
-        'simmind.undo takes back the last furnishing, simmind.report writes the health report.')
+        'simmind.undo takes back the last furnishing, simmind.report writes the health report, '
+        'simmind.check tests the line to the companion app.')
 
 
 @game.guarded

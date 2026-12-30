@@ -15,6 +15,7 @@ import os
 import queue
 import socket
 import threading
+import time
 
 LINK_FILE = 'companion_link.json'
 
@@ -38,6 +39,15 @@ NO_LINK = ('The companion app has not been started yet, so the game does not kno
            'Start it with start_companion.bat, then try again.')
 WRONG_TOKEN = 'The companion app did not accept the game. Close it, start it again, then try again.'
 TOO_SLOW = 'Claude took too long to answer. Try again in a moment.'
+TRIES = 3                   # a refused connection is tried again, reading the link file afresh each time
+RETRY_WAIT = 1.0
+
+
+def describe(problem):
+    """A short, exact description of a socket error, with its Windows error number when there is one."""
+    number = getattr(problem, 'winerror', None) or getattr(problem, 'errno', None)
+    text = getattr(problem, 'strerror', None) or str(problem) or type(problem).__name__
+    return '{}{}: {}'.format(type(problem).__name__, ' {}'.format(number) if number else '', text)
 
 
 class Link(object):
@@ -143,25 +153,75 @@ class Link(object):
             return None, None
         return None, 'The companion app stopped before the answer was finished. Try again.'
 
-    def read_link(self):
+    def find_link(self):
+        """(port, token, path of the file) from the newest link file, or (None, None, None)."""
+        found = []
         for folder in (shared_folder(), self.folder):
+            path = os.path.join(folder, LINK_FILE)
             try:
-                with open(os.path.join(folder, LINK_FILE), encoding='utf-8') as f:
+                with open(path, encoding='utf-8') as f:
                     data = json.load(f)
-                return int(data['port']), str(data['token'])
+                found.append((os.path.getmtime(path), int(data['port']), str(data['token']), path))
             except (OSError, ValueError, KeyError, TypeError):
                 continue
-        return None, None
+        if not found:
+            return None, None, None
+        _, port, token, path = max(found)
+        return port, token, path
 
-    def call(self, path, payload, on_line=None):
+    def read_link(self):
+        port, token, _ = self.find_link()
+        return port, token
+
+    def check(self):
+        """One plain line on whether the game can reach the companion, with the exact error if not. Blocking."""
+        port, token, path = self.find_link()
+        if port is None:
+            return 'No link file found in {} or {}.'.format(shared_folder(), self.folder)
+        reply, error = self.call('/health', None, timeout=5, tries=1)     # runs on the game's thread: keep it short
+        if error:
+            return 'Link file {} says port {}. {}'.format(path, port, error)
+        return 'Connected to the companion {} on port {} (link file {}).'.format(reply.get('version', '?'), port, path)
+
+    def call(self, path, payload, on_line=None, timeout=TIMEOUT, tries=TRIES):
         """(reply dict, None) or (None, a message for the player). Blocking: background thread only.
         With on_line, the answer is read one JSON line at a time and each goes to on_line as it arrives;
         then (None, None) means every line went out and the last one was 'done' or 'error'."""
-        port, token = self.read_link()
-        if port is None:
-            return None, NO_LINK
+        problem = None
+        started = []
+        if on_line is not None:
+            user_on_line = on_line
+
+            def on_line(event):
+                started.append(True)
+                user_on_line(event)
+        for attempt in range(tries):
+            port, token, where = self.find_link()
+            if port is None:
+                return None, NO_LINK
+            try:
+                return self._call_once(port, token, path, payload, on_line, timeout)
+            except (ConnectionRefusedError, ConnectionResetError, ConnectionAbortedError) as refused:
+                problem = refused
+            except (socket.timeout, TimeoutError):
+                self.log('link', 'companion timed out ({}, port {})'.format(path, port))
+                return None, TOO_SLOW
+            except OSError as other:
+                problem = other
+            if started:     # part of the answer already reached the game: asking again would repeat it
+                self.log('link', 'the companion stopped mid-answer ({}): {}'.format(path, describe(problem)))
+                return None, 'The companion app stopped before the answer was finished. Try again.'
+            self.log('link', 'could not reach the companion ({}): port {} from {}, try {} of {}: {}'.format(
+                path, port, where, attempt + 1, tries, describe(problem)))
+            if attempt + 1 < tries:
+                time.sleep(RETRY_WAIT)
+        return None, '{} (The game read port {} from {} and got {}.)'.format(NOT_RUNNING, port, where,
+                                                                             describe(problem))
+
+    def _call_once(self, port, token, path, payload, on_line, timeout):
+        """One request. Connection errors are raised for call() to retry; anything else becomes the answer."""
         body = json.dumps(payload or {}).encode('utf-8')
-        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=TIMEOUT)
+        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=timeout)
         try:
             connection.request('POST' if payload is not None else 'GET', path, body=body if payload is not None
                                else None, headers={'Content-Type': 'application/json', 'X-SimMind-Token': token})
@@ -169,15 +229,6 @@ class Link(object):
             if on_line is not None and response.status == 200:
                 return self._lines(response, on_line)
             data = response.read()
-        except (ConnectionRefusedError, ConnectionResetError):
-            self.log('link', 'companion not running ({})'.format(path))
-            return None, NOT_RUNNING
-        except (socket.timeout, TimeoutError):
-            self.log('link', 'companion timed out ({})'.format(path))
-            return None, TOO_SLOW
-        except OSError as problem:
-            self.log('link', 'companion unreachable ({}): {!r}'.format(path, problem))
-            return None, NOT_RUNNING
         finally:
             connection.close()
         if response.status == 401:

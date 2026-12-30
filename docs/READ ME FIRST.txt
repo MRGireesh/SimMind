@@ -1,4 +1,4 @@
-SIM MIND 0.3.2 - Claude inside The Sims 4
+SIM MIND 0.3.3 - Claude inside The Sims 4
 ==========================================
 
 Works with your Claude Pro or Max plan, through Claude Code. No API account and no extra payment are needed.
@@ -120,6 +120,7 @@ CHEAT CONSOLE (Ctrl+Shift+C)
   simmind.forget             clear the last Sim's personality and memory
   simmind.status             how the mod reaches Claude
   simmind.report             write the health report now
+  simmind.check              test the line to the companion app right now and show the exact result
 
 
 IF SOMETHING GOES WRONG
@@ -129,7 +130,10 @@ Claude took), problems.txt lists errors, and report.txt is a short health report
 save). The companion's own log is SimMind Companion\logs\companion.txt.
 Send those files, never settings.json, if you ask for help.
 
-  "The companion app is not running"      start start_companion.bat before or during play
+  "The companion app is not running"      start start_companion.bat before or during play. If its window
+                                         is open, type  simmind.check  in the cheat console and send the
+                                         line it shows, with the companion window's text. The companion
+                                         window says "The game connected" when the game reaches it.
   "Claude Code is not signed in"          open Command Prompt, type  claude  and sign in again
   "usage limit is reached"                your plan's limit; Sim Mind carries on once it resets
   "did not accept the game"               close the companion and start it again

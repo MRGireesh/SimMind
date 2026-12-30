@@ -11,7 +11,7 @@ import sims4.resources
 from services.persistence_service import PersistenceService
 from zone_spin_up_service import ZoneSpinUpService
 
-from sim_mind import catalog, game, logbook, menu
+from sim_mind import catalog, game, link, logbook, menu
 
 _ALARM = []
 
@@ -75,9 +75,10 @@ def _wrap_ready(original):
             from sim_mind import mind, settings
             if settings.mind_sims():
                 mind.start()
-            port, _ = game.LINK.read_link()
+            port, _, where = game.LINK.find_link()
             logbook.event('session', 'lot loaded; companion link file {}'.format(
-                'found (port {})'.format(port) if port else 'not found yet'))
+                'found in {} (port {})'.format(where, port) if port else 'not found yet (looked in {} and {})'.format(
+                    link.shared_folder(), game.LINK.folder)))
         except Exception:
             logbook.error('lot loaded')
         return result
@@ -194,6 +195,13 @@ def _mind(text):
     return 'Claude is {} mind {}.'.format(me.first_name + '\'s', 'now' if word != 'off' else 'no longer')
 
 
+def _check(_):
+    """simmind.check: tries the companion right now and says exactly what happened (also in events.txt)."""
+    answer = game.LINK.check()
+    logbook.event('link', 'check: ' + answer)
+    return answer
+
+
 def _forget(_):
     from sim_mind import talk
     target_id = talk.LAST_PAIR[0]
@@ -213,3 +221,4 @@ _command('status', _status)
 _command('find', _find)
 _command('forget', _forget)
 _command('mind', _mind)
+_command('check', _check)

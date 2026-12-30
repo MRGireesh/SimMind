@@ -108,7 +108,48 @@ class LinkAlone(unittest.TestCase):
             self.assertEqual(the_link.call('/chat', {}), (None, link.NO_LINK))
             with open(os.path.join(folder, link.LINK_FILE), 'w') as f:
                 json.dump({'port': 1, 'token': 't'}, f)       # nothing listens on port 1
-            self.assertEqual(the_link.call('/chat', {})[1], link.NOT_RUNNING)
+            logged = []
+            the_link.log = lambda kind, text: logged.append(text)
+            old_wait, link.RETRY_WAIT = link.RETRY_WAIT, 0.01
+            try:
+                error = the_link.call('/chat', {})[1]
+            finally:
+                link.RETRY_WAIT = old_wait
+            self.assertTrue(error.startswith(link.NOT_RUNNING))
+            self.assertIn('port 1', error)                    # says which port and file it tried, and the error
+            self.assertIn(link.LINK_FILE, error)
+            self.assertEqual(len(logged), link.TRIES)
+            self.assertIn('No link file', link.Link(os.path.join(folder, 'empty')).check())
+
+    def test_a_refused_try_rereads_the_link_file(self):
+        class Ok(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"version": "x"}')
+        server = serve(Ok)
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                path = os.path.join(folder, link.LINK_FILE)
+                with open(path, 'w') as f:
+                    json.dump({'port': 1, 'token': 't'}, f)   # stale: the companion restarted on another port
+                the_link = link.Link(folder)
+                old_sleep = link.time.sleep
+
+                def companion_restarts(_):
+                    with open(path, 'w') as f:
+                        json.dump({'port': server.server_address[1], 'token': 't'}, f)
+                link.time.sleep = companion_restarts
+                try:
+                    self.assertEqual(the_link.call('/health', None), ({'version': 'x'}, None))
+                finally:
+                    link.time.sleep = old_sleep
+                self.assertIn('Connected to the companion x', the_link.check())
+        finally:
+            server.shutdown()
 
     def test_pump_runs_callbacks_on_the_calling_thread(self):
         class Echo(BaseHTTPRequestHandler):
@@ -287,7 +328,7 @@ class Companion(unittest.TestCase):
         self.assertTrue(reply['ok'])
         self.assertEqual(reply['model'], 'claude-opus-5-6')
         bad = link.Link(self.temp.name)
-        bad.read_link = lambda: (self.server.server_address[1], 'nope')
+        bad.find_link = lambda: (self.server.server_address[1], 'nope', 'test')
         self.assertEqual(bad.call('/chat', {}), (None, link.WRONG_TOKEN))
 
     def test_key_is_never_logged(self):

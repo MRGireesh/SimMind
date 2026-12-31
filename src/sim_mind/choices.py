@@ -6,7 +6,7 @@ would not allow.
 """
 import services
 
-from sim_mind import acting, acting_live, facts, game, logbook, mind_plan
+from sim_mind import acting, acting_live, facts, game, mind_plan
 
 try:
     from interactions.base.picker_interaction import PickerSuperInteraction
@@ -270,7 +270,7 @@ def for_talk(sim, speaker_id):
     choices, deeds = [], {}
     if sim is None:
         return choices, deeds
-    context = game.context(sim, last=True)
+    context = game.context(sim, last=True, intent=True)
     speaker = game.sim(speaker_id) if speaker_id is not None else None
     outfits(sim, context, choices, deeds)
     yourself(sim, context, choices, deeds, budget=TALK_SECONDS)
@@ -290,7 +290,7 @@ def _change_outfit(sim, category, aop, last):
     """(interaction or None, how). The game's own Change Outfit first; then a spin into the outfit; then a
     plain change with no animation, so the Sim does change whatever the game version."""
     if aop is not None:
-        interaction = _pushed(_try(lambda: aop.test_and_execute(game.context(sim, last))))
+        interaction = _pushed(_try(lambda: aop.test_and_execute(game.context(sim, last, intent=True))))
         if interaction is not None:
             return interaction, 'with the game\'s own Change Outfit'
     info = sim.sim_info
@@ -301,7 +301,7 @@ def _change_outfit(sim, category, aop, last):
         def spin():
             info._set_current_outfit_without_distribution((kind, 0))
             info.set_outfit_dirty(kind)
-            return sim.push_super_affordance(ForceChangeToCurrentOutfit, None, game.context(sim, last))
+            return sim.push_super_affordance(ForceChangeToCurrentOutfit, None, game.context(sim, last, intent=True))
         interaction = _pushed(_try(spin))
         if interaction is not None:
             return interaction, 'with a spin'
@@ -317,13 +317,15 @@ def run(sim, deed, last=False):
         thing = services.object_manager().get(target)
         if thing is None:
             return None, 'the object is gone'
-        interaction = _pushed(_try(lambda: sim.push_super_affordance(what, thing, game.context(sim, last))))
+        interaction = _pushed(_try(lambda: sim.push_super_affordance(what, thing, game.context(sim, last, intent=True))))
         return interaction, 'queued' if interaction is not None else 'refused by the game\'s tests'
     if kind == 'aop':
-        interaction = _pushed(_try(lambda: what.test_and_execute(game.context(sim, last))))
+        interaction = _pushed(_try(lambda: what.test_and_execute(game.context(sim, last, intent=True))))
         return interaction, 'queued' if interaction is not None else 'refused by the game\'s tests'
     if kind == 'outfit':
         return _change_outfit(sim, what, target, last)
+    if kind == 'stop':
+        return True, 'stopped'
     if kind == 'social':
         acting_live.play(sim.sim_info.sim_id, target, what)
         return True, 'played as a social'
@@ -331,19 +333,3 @@ def run(sim, deed, last=False):
         acting_live.play(sim.sim_info.sim_id, None, what)
         return True, 'played'
     return True, 'nothing to do'
-
-
-def run_all(sim, picked, deeds):
-    """Does the picked choices one after another. Returns [(words, started, how)] and logs each one."""
-    out = []
-    for key in picked:
-        deed = deeds.get(key)
-        if deed is None:
-            continue
-        started, how = run(sim, deed, last=True)
-        ok = started is not None
-        logbook.event('act', '{} does "{}": {} ({})'.format(sim.sim_info.first_name, deed[-1],
-                                                             'accepted by the game' if ok else 'refused', how))
-        logbook.check('action accepted', ok, deed[-1])
-        out.append((deed[-1], started, how))
-    return out

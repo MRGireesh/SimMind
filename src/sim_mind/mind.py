@@ -9,6 +9,7 @@ import services
 from interactions.context import InteractionContext
 
 from sim_mind import choices as offer
+from sim_mind import doing as plans
 from sim_mind import facts, game, logbook, mind_plan, settings, ui
 
 LOOK_EVERY = 1.0            # Sim minutes between two looks at who needs a choice
@@ -98,6 +99,8 @@ def _busy(sim_id, sim):
     for interaction in list(_try(lambda: list(sim.queue), [])) + list(_try(lambda: list(sim.si_state), [])):
         if _clicked_by_player(interaction):
             return True             # the player's own clicks always come first
+    if plans.busy(sim_id):
+        return True                 # still doing what they chose, or what they said in a talk
     chosen = _chosen.get(sim_id)
     if chosen is not None:
         interaction, since = chosen
@@ -167,7 +170,7 @@ def _think(sim_id):
     if sim is None:
         return
     me_info = sim.sim_info
-    context = game.context(sim)
+    context = game.context(sim, intent=True)
     choices, deeds = [], {}
     people = offer.people(sim, me_info, choices, deeds)
     offer.outfits(sim, context, choices, deeds)
@@ -238,9 +241,13 @@ def _do(sim, sim_id, kind, what, target):
         _rest[sim_id] = now + settings.mind_every_seconds()
         return True
     started, how = offer.run(sim, (kind, what, target))
+    words = what if isinstance(what, str) else _try(lambda: what.affordance.__name__, '') or kind
+    logbook.event('act', '{} does "{}": {} ({})'.format(sim.sim_info.first_name, words,
+                                                        'accepted by the game' if started is not None else 'refused',
+                                                        how))
     if started is None:
-        logbook.event('act', '{}: {}'.format(sim.sim_info.first_name, how))
         return False
+    plans.follow(sim, started, words)
     if started is True:
         _rest[sim_id] = now + AFTER_SOCIAL
     else:

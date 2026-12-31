@@ -2,7 +2,7 @@
 voice, acts it out with a social that fits, and really does what they say they will: the game lists what the Sim
 can do right now (change clothes, use things around them, go home, do something with someone else), Claude picks
 from that list, and the Sim does it right after speaking. The talk goes on until you press Cancel."""
-from sim_mind import acting, acting_live, facts, feelings, game, logbook, mind, mind_plan, protocol, reactions
+from sim_mind import acting, acting_live, doing, facts, feelings, game, logbook, mind_plan, protocol, reactions
 from sim_mind import settings, ui
 from sim_mind import choices as offer
 
@@ -63,6 +63,12 @@ def say(target_id, speaker_id, text, keep_talking=True, event=None):
     choices, deeds = offer.for_talk(sim, speaker_id)
     if sim is None:
         me['not_here'] = True
+    busy = doing.busy(target_id)
+    if busy:
+        # They are in the middle of something they chose: they talk while doing it, and can choose to stop.
+        me['doing_now'] = doing.describe(target_id)
+        choices.insert(0, {'id': 'stop', 'what': 'Stop what you are doing now ({})'.format(me['doing_now'][:60])})
+        deeds['stop'] = ('stop', None, None, 'stop what they were doing')
     payload = protocol.chat_request(me, facts.describe(speaker), text, game.MEMORY.persona(target_id),
                                     game.MEMORY.recent(target_id), allowed, choices, event)
     who = speaker.first_name if speaker is not None else PLAYER
@@ -76,7 +82,10 @@ def say(target_id, speaker_id, text, keep_talking=True, event=None):
     if speaker is not None and event is None:
         # The talk starts now, not when the answer comes: your Sim says the line and turns to chat.
         ui.card(speaker.first_name, text, portrait=speaker, speech=True)
-        acting_live.play(speaker_id, target_id, 'talk')
+        if busy:
+            logbook.event('talk', '{} keeps doing "{}" while they talk'.format(me['name'], me['doing_now'][:80]))
+        else:
+            acting_live.play(speaker_id, target_id, 'talk')
     logbook.event('talk', '{} can do {} things now'.format(me['name'], len(choices)))
     turn = _Turn(target_id, speaker_id, allowed, keep_talking, deeds)
     game.LINK.stream('/chat/stream', payload, turn.event)
@@ -108,7 +117,7 @@ class _Turn(object):
             action = acting.pick(str(event.get('action')), self.allowed)
             logbook.event('act', '{} starts: {} after {:.1f}s'.format(target.first_name, action or 'no action',
                                                                     game.real_seconds() - self.started))
-            if action is not None:
+            if action is not None and not doing.busy(self.target_id):
                 acting_live.play(self.target_id, self.speaker_id, action)
         elif kind == 'line':
             line = protocol.tidy_line(event.get('text'))
@@ -128,7 +137,7 @@ class _Turn(object):
             return
         if not self.lines and line:           # nothing streamed: show the whole answer at once
             ui.card(target.first_name, line, portrait=target, speech=True)
-        if not self.acted and action is not None:
+        if not self.acted and action is not None and not doing.busy(self.target_id):
             acting_live.play(self.target_id, self.speaker_id, action)
         said = line or ' '.join(self.lines)
         picked = mind_plan.clean_do(event, set(self.deeds))
@@ -159,20 +168,15 @@ class _Turn(object):
         sim = game.sim(self.target_id)
         if sim is None:
             return
-        done = offer.run_all(sim, picked, self.deeds)
-        last = None
-        for words, started, how in done:
-            game.MEMORY.add(self.target_id, sim.sim_info.first_name,
-                            ('(did: {})' if started is not None else '(tried but could not: {})').format(words))
-            if started is not None:
-                last = started
-        refused = [words for words, started, how in done if started is None]
-        if refused:
-            ui.card('Sim Mind', '{} could not do this right now: {}.'.format(
-                sim.sim_info.first_name, '; '.join(w.replace('Yourself: ', '') for w in refused)),
-                portrait=sim.sim_info)
-        if last is not None:
-            mind.busy_with(self.target_id, last)
+        target_id, first = self.target_id, sim.sim_info.first_name
+
+        def result(words, started, how):
+            game.MEMORY.add(target_id, first, ('(did: {})' if started is not None else
+                                               '(tried but could not: {})').format(words))
+            if started is None:
+                ui.card('Sim Mind', '{} could not do this right now: {} ({}).'.format(
+                    first, words.replace('Yourself: ', ''), how), portrait=sim.sim_info)
+        doing.add(sim, picked, self.deeds, on_result=result)
 
 
 @game.guarded

@@ -1,4 +1,4 @@
-SIM MIND 0.5.0 - Claude inside The Sims 4
+SIM MIND 0.5.1 - Claude inside The Sims 4
 ==========================================
 
 Works with your Claude Pro or Max plan, through Claude Code. No API account and no extra payment are needed.
@@ -74,6 +74,11 @@ fit the moment, in order, and the Sim starts them right after speaking. Ask "joi
 and they can get a drink and take the seat near you; say "get ready, we're going out" and they can change
 first. Claude is told never to promise something that isn't on that list; if it can't be done right then, the
 Sim says so in their own words. If the game refuses one, a small card tells you.
+
+The Sim does those things one after another, pushed the way your own clicks are, so the game stops a chat or a
+sit that is in the way. While they are busy with them, talking to them doesn't stop them: they answer while
+they carry on, and stop only if they'd really stop for what you said ("come here", an emergency).
+events.txt shows each one: accepted or refused, running or still waiting, done, or stopped by the game and why.
 
 Every talk changes things the way it would in the game. The Sim's gesture is a real social, so the game moves
 the relationship and mood its own way, and Claude also says how the exchange landed: friendship and romance go

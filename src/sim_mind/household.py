@@ -91,6 +91,8 @@ def take(sim_info):
 def stop_all():
     count = len(settings.mind_sims())
     settings.stop_all()
+    from sim_mind import doing
+    doing.stop_all()
     _waiting.clear()
     ui.card('Sim Mind', 'Claude is no longer the mind of any Sim ({} switched off). Everyone is back to the game\'s '
             'own choices.'.format(count))
@@ -156,7 +158,7 @@ def _think(household, household_id, free, on_lot):
     members, deeds_by = [], {}
     for number, (info, sim) in enumerate(free):
         key = 'm{}'.format(number)
-        context = game.context(sim)
+        context = game.context(sim, intent=True)
         choices, deeds = [], {}
         family_with = {other.sim_id for other in on_lot if partners(info, other)}
         people = offer.people(sim, info, choices, deeds, menus=True, context=context, budget=budget,

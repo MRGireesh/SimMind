@@ -2,6 +2,7 @@
 
 Opened with simmind.track or from a Sim's menu ("See what Sim Minds are doing").
 """
+from sim_mind import doing as plans
 from sim_mind import game, household, mind, settings, ui
 
 
@@ -51,6 +52,9 @@ def _sim(info, events_each, away_hours):
     goal = game.MEMORY.goal(sim_id)
     if goal:
         out.append('   goal: ' + goal)
+    chosen = plans.describe(sim_id)
+    if chosen and sim is not None:
+        out.append('   doing what they chose: ' + chosen[:160])
     for event in game.MEMORY.events(sim_id, events_each):
         out.append('   life: ' + event)
     last = game.MEMORY.choices(sim_id, 1)

@@ -14,7 +14,7 @@ from sim_mind import logbook, settings
 from sim_mind.link import Link
 from sim_mind.memory import Memory
 
-VERSION = '0.5.0'
+VERSION = '0.5.1'
 
 
 class _Owner(object):
@@ -111,9 +111,15 @@ def affordance(tuning_id):
     return tuning(sims4.resources.Types.INTERACTION, tuning_id)
 
 
-def context(actor, last=False):
-    """last=True puts the interaction at the end of the Sim's queue, so several run one after another."""
-    return InteractionContext(actor, InteractionContext.SOURCE_SCRIPT, Priority.High,
+USER_INTENT = getattr(InteractionContext, 'SOURCE_SCRIPT_WITH_USER_INTENT', InteractionContext.SOURCE_PIE_MENU)
+
+
+def context(actor, last=False, intent=False):
+    """last=True puts the interaction at the end of the Sim's queue, so several run one after another.
+    intent=True pushes it the way a player's click does: the game then stops a chat, a sit or an idle that is in the
+    way, as it does for a click. Without it, the game treats it as a background push that waits for those to end,
+    which during a conversation can be forever."""
+    return InteractionContext(actor, USER_INTENT if intent else InteractionContext.SOURCE_SCRIPT, Priority.High,
                               insert_strategy=QueueInsertStrategy.LAST if last else QueueInsertStrategy.NEXT)
 
 

@@ -60,7 +60,7 @@ USAGE_FILE = HERE / 'usage.json'
 LOG_FOLDER = DATA / 'logs'
 LINK_FILE = 'companion_link.json'
 WORK_FOLDER = DATA / 'claude_code_work'   # an empty folder, so Claude Code loads no project files
-VERSION = '0.5.0'
+VERSION = '0.5.1'
 
 DEFAULT_SETTINGS = {
     # "auto": your Claude plan through Claude Code if it is installed and no API key is set, else the API.
@@ -117,7 +117,11 @@ something, such as changing clothes before going out, cooking, going to bed, sit
 nearby or going home, put it here. When the player asks you to do something that is on the list and your \
 character would agree, do it. Plans often take a few steps: to join someone for a drink, get the drink, then \
 take the seat near them; each choice says how far it is from you and from the person you talk to, so pick the \
-one near them when you go to join them. Leave "do" empty when you only talk.
+one near them when you go to join them. Pick only what fits the request, the place and the moment: at work, \
+work-only choices (like a doctor treating an outbreak) are for when the player asks about your work, not for a \
+chat. Leave "do" empty when you only talk. When "doing_now" says you are busy with something you chose earlier, \
+you keep doing it while you talk; pick "stop" first only when you'd really stop for this (asked to come, an \
+emergency, a change of plan). New picks replace what was still waiting, never what is running.
 3. "say": your words.
 4. After your words, how this exchange leaves things, the way the game would count it: "friendship" and \
 "romance" between you and the person talking (much_worse, worse, same, better or much_better; a nice chat is \
@@ -719,6 +723,8 @@ def _facts_text(sim, speaker):
         {k: v for k, v in sim.items() if k not in ('id', 'with_them', 'now')}, ensure_ascii=False)]
     if sim.get('now'):
         lines.append('Where and when: ' + json.dumps(sim['now'], ensure_ascii=False))
+    if sim.get('doing_now'):
+        lines.append('doing_now: you are busy with what you chose earlier: ' + str(sim['doing_now'])[:200])
     if speaker.get('is_player'):
         lines.append('The person talking to you is the player, speaking to you directly.')
     else:

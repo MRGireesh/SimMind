@@ -9,6 +9,11 @@ and it works alongside them.
   reactions alone, or carrying on. Claude picks one id from that list from their needs, mood, traits, goal,
   recent choices and what others just did to them; the mod pushes it like a click would. Pickers, cheats, selling,
   deleting and adult interactions are never listed, and romance is never listed for under 18s or family.
+- **Doing what they chose:** `doing.py` runs a Sim's picks one at a time, each pushed with
+  `SOURCE_SCRIPT_WITH_USER_INTENT` so the game treats it like a player's click and stops a chat or sit in the
+  way (a plain `SOURCE_SCRIPT` push waits behind them). Each push is watched to its end and logged: accepted,
+  running or still queued, done, or stopped by the game with the finishing type. Talking to a busy Sim doesn't
+  push new socials on them; Claude sees `doing_now` and can pick `stop`.
 - **Household minds:** `household.py` gives a mind to every young adult, adult and elder of a household and
   batches everyone who is free into one `/mind/household` call (one object per member with its own choice enum,
   plus a shared `plan`). Members' choices include their partner's and the little ones' menus (`care=True`), work

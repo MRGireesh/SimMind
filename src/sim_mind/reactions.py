@@ -66,6 +66,8 @@ def _name(interaction):
 
 def worth_reacting(source, words):
     """Only what a person clicked or the game's autonomy chose, and not the small or framing interactions."""
+    if source == game.USER_INTENT and source != InteractionContext.SOURCE_PIE_MENU:
+        return False                # Sim Mind's own pushes
     if source not in (InteractionContext.SOURCE_PIE_MENU, InteractionContext.SOURCE_AUTONOMY):
         return False
     return bool(words) and not any(words == w or words.startswith(w + ' ') for w in SKIP_WORDS)

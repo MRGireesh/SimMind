@@ -1,4 +1,4 @@
-SIM MIND 0.5.1 - Claude inside The Sims 4
+SIM MIND 0.5.2 - Claude inside The Sims 4
 ==========================================
 
 Works with your Claude Pro or Max plan, through Claude Code. No API account and no extra payment are needed.
@@ -79,6 +79,8 @@ The Sim does those things one after another, pushed the way your own clicks are,
 sit that is in the way. While they are busy with them, talking to them doesn't stop them: they answer while
 they carry on, and stop only if they'd really stop for what you said ("come here", an emergency).
 events.txt shows each one: accepted or refused, running or still waiting, done, or stopped by the game and why.
+Their partner and household members are always on the list of Sims they can go to, wherever they are on the
+lot, so "go kiss your husband" works even in a busy place like a hospital.
 
 Every talk changes things the way it would in the game. The Sim's gesture is a real social, so the game moves
 the relationship and mood its own way, and Claude also says how the exchange landed: friendship and romance go

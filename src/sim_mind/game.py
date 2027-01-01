@@ -14,7 +14,7 @@ from sim_mind import logbook, settings
 from sim_mind.link import Link
 from sim_mind.memory import Memory
 
-VERSION = '0.5.1'
+VERSION = '0.5.2'
 
 
 class _Owner(object):

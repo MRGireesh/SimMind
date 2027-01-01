@@ -16,10 +16,10 @@ def _first(ids):
     return None
 
 
-def _push(actor, affordance, target):
+def _push(actor, affordance, target, intent=False):
     if affordance is None:
         return None
-    result = actor.push_super_affordance(affordance, target, game.context(actor))
+    result = actor.push_super_affordance(affordance, target, game.context(actor, intent=intent))
     return result.interaction if result else None
 
 
@@ -48,14 +48,16 @@ def _mix(actor, target, mixer, chat):
 
 
 @game.guarded
-def play(actor_id, target_id, action):
-    """actor plays action towards target (or alone). Logs what happened."""
+def play(actor_id, target_id, action, intent=False):
+    """actor plays action towards target (or alone). Logs what happened.
+    intent=True when the Sim chose to do it (go over and kiss someone), so it starts like a click and ends the chat
+    or sit in the way; False for the gesture that goes with their words."""
     actor = game.sim(actor_id)
     if actor is None or action is None:
         return
     ids = acting.ids_for(action)
     if acting.is_alone(action):
-        played = _push(actor, _first(ids), actor)
+        played = _push(actor, _first(ids), actor, intent)
         logbook.act('played' if played else 'refused', '{} {}'.format(action, 'played' if played else 'refused'))
         return
     target = game.sim(target_id)
@@ -66,22 +68,22 @@ def play(actor_id, target_id, action):
         logbook.act('refused', '{}: not in this game'.format(action))
         return
     if mixer.is_super:
-        played = _push(actor, mixer, target)
+        played = _push(actor, mixer, target, intent)
         logbook.act('played' if played else 'refused', action)
         return
-    _gather(actor_id, target_id, action, mixer, 0)
+    _gather(actor_id, target_id, action, mixer, 0, intent)
 
 
-def _gather(actor_id, target_id, action, mixer, tries):
+def _gather(actor_id, target_id, action, mixer, tries, intent=False):
     actor, target = game.sim(actor_id), game.sim(target_id)
     if actor is None or target is None:
         return
     chat = chat_between(actor, target)
     if chat is None:
         if tries == 0:
-            _push(actor, game.affordance(CHAT), target)
+            _push(actor, game.affordance(CHAT), target, intent)
         if tries < GATHER_TRIES:
-            game.later(0.5, lambda: _gather(actor_id, target_id, action, mixer, tries + 1))
+            game.later(0.5, lambda: _gather(actor_id, target_id, action, mixer, tries + 1, intent))
         else:
             logbook.act('refused', '{}: the two Sims never got into one conversation'.format(action))
         return

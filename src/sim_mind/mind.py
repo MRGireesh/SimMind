@@ -23,7 +23,7 @@ _chosen = {}                # sim id -> the interaction Claude chose, while it r
 _rest = {}                  # sim id -> real seconds before which no new choice is made
 _heard = {}                 # sim id -> what other Sims did to them lately
 _loop = [0]                 # counts loops, so an old loop stops when a new one starts
-_problem = [0.0]
+_problem = [-1e9]              # when the player was last told of a problem (the first one is always told)
 
 
 def _try(function, default=None):

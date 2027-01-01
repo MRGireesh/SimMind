@@ -60,7 +60,7 @@ USAGE_FILE = HERE / 'usage.json'
 LOG_FOLDER = DATA / 'logs'
 LINK_FILE = 'companion_link.json'
 WORK_FOLDER = DATA / 'claude_code_work'   # an empty folder, so Claude Code loads no project files
-VERSION = '0.5.1'
+VERSION = '0.5.2'
 
 DEFAULT_SETTINGS = {
     # "auto": your Claude plan through Claude Code if it is installed and no API key is set, else the API.

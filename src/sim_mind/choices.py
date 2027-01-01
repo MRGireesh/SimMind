@@ -153,6 +153,14 @@ def objects(sim, context, choices, deeds, limit=mind_plan.MAX_CHOICES - 30, spea
             return
 
 
+def close_tie(me_info, other_info):
+    """Same household, or a partner: romance above half, or the game's own partner bit."""
+    if _try(lambda: other_info.household_id == me_info.household_id, False):
+        return True
+    romance = _try(lambda: facts.relationship(me_info, other_info).get('romance'), None)
+    return isinstance(romance, (int, float)) and romance >= 50
+
+
 def people(sim, me_info, choices, deeds, skip=(), most=5, menus=False, context=None, budget=SCAN_SECONDS,
            family_with=(), care=False):
     """The Sims nearby, with how this Sim gets along with each, and what it may start with them: socials, and
@@ -169,9 +177,13 @@ def people(sim, me_info, choices, deeds, skip=(), most=5, menus=False, context=N
                 lambda: other_info.household_id == me_info.household_id, False)):
             continue
         far = distance(sim, other)
-        if far <= NEAR:
-            nearby.append((far, other))
-    nearby.sort(key=lambda pair: pair[0])
+        tie = close_tie(me_info, other_info)
+        if far <= NEAR or tie:
+            nearby.append((0 if tie else 1, far, other))
+    # Their partner and household come first, wherever they are on the lot, so "go kiss your husband" works
+    # even in a busy place; then the nearest.
+    nearby.sort(key=lambda item: (item[0], item[1]))
+    nearby = [(far, other) for _, far, other in nearby]
     scan = _Scan(budget, len(choices) + 40)
     for far, other in nearby[:most]:
         info = other.sim_info
@@ -327,9 +339,9 @@ def run(sim, deed, last=False):
     if kind == 'stop':
         return True, 'stopped'
     if kind == 'social':
-        acting_live.play(sim.sim_info.sim_id, target, what)
+        acting_live.play(sim.sim_info.sim_id, target, what, intent=True)
         return True, 'played as a social'
     if kind == 'alone':
-        acting_live.play(sim.sim_info.sim_id, None, what)
+        acting_live.play(sim.sim_info.sim_id, None, what, intent=True)
         return True, 'played'
     return True, 'nothing to do'
